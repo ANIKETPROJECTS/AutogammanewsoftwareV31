@@ -89,7 +89,11 @@ const ppfMasterSchema = new mongoose.Schema({
   }],
   rolls: [{
     name: String,
-    stock: Number
+    stock: Number,
+    stockAdditions: [{
+      amount: Number,
+      addedAt: Date,
+    }],
   }]
 });
 
@@ -1102,7 +1106,17 @@ export class MongoStorage implements IStorage {
   }
 
   async createPPF(ppf: InsertPPFMaster): Promise<PPFMaster> {
-    const s = new PPFMasterModel(ppf);
+    const s = new PPFMasterModel({
+      ...ppf,
+      rolls: (ppf.rolls || []).map((roll: any) => ({
+        ...roll,
+        stockAdditions: roll.stockAdditions?.length
+          ? roll.stockAdditions
+          : Number(roll.stock) > 0
+            ? [{ amount: Number(roll.stock), addedAt: new Date() }]
+            : [],
+      })),
+    });
     await s.save();
     return {
       id: s._id.toString(),
@@ -1127,10 +1141,25 @@ export class MongoStorage implements IStorage {
         const matchingRoll = suppliedId
           ? existingRolls.find(existingRoll => String(existingRoll._id || existingRoll.id || "") === suppliedId)
           : undefined;
+        const oldStock = Number(matchingRoll?.stock) || 0;
+        const newStock = Number(roll.stock) || 0;
+        const stockAdditions = matchingRoll
+          ? [...(matchingRoll.stockAdditions || []).map((addition: any) => ({
+              amount: Number(addition.amount),
+              addedAt: addition.addedAt,
+            }))]
+          : [];
+        if (matchingRoll && newStock > oldStock) {
+          stockAdditions.push({ amount: newStock - oldStock, addedAt: new Date() });
+        }
+        if (!matchingRoll && newStock > 0) {
+          stockAdditions.push({ amount: newStock, addedAt: new Date() });
+        }
         return {
           ...(matchingRoll ? { _id: matchingRoll._id } : {}),
           name: roll.name,
-          stock: roll.stock,
+          stock: newStock,
+          stockAdditions,
         };
       });
     }
@@ -1163,7 +1192,15 @@ export class MongoStorage implements IStorage {
     }
 
     const update: Record<string, unknown> = {
-      $push: { rolls: { name: roll.name, stock: roll.stock } },
+      $push: {
+        rolls: {
+          name: roll.name,
+          stock: roll.stock,
+          stockAdditions: Number(roll.stock) > 0
+            ? [{ amount: Number(roll.stock), addedAt: new Date() }]
+            : [],
+        },
+      },
     };
     if (Object.keys(set).length > 0) update.$set = set;
 

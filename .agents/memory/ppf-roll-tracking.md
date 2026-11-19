@@ -4,6 +4,8 @@ description: Product rule for tracking stock and job-card usage for each individ
 ---
 
 - A roll’s detail view must show its current stock and the job-card usage recorded for that exact roll.
+- The roll detail page must list stock additions with the amount and recorded date/time; increases to an existing balance count as additions, while deductions do not.
+- Do not invent timestamps for stock already in the database before addition history was introduced.
 - Prefer the stable roll inventory ID for usage matching. Preserve existing roll IDs when PPF inventory is edited.
 - Use a name-only match for legacy usage only when that roll name is unique within its PPF master; do not assign ambiguous history to duplicate-name rolls.
 - When the free wear-and-tear toggle is used, the invoice must clearly label the PPF as a free wear-and-tear service.
@@ -30,3 +32,7 @@ description: Product rule for tracking stock and job-card usage for each individ
 **Why:** The user expects past free PPF usage to appear in the Masters history filter, including records without the newer flag.
 
 **How to apply:** Use the shared free-service detection rule when building each job card’s roll-history rows.
+
+**Why:** The user wants to see how much PPF stock was added to a roll and when.
+
+**How to apply:** Preserve stock-addition events per stable roll ID and display their timestamps in India time. Historical balances without an event must remain explicitly undated.

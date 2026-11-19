@@ -370,8 +370,12 @@ export default function MastersPage() {
               <RollHistoryView onBack={goBackToPPF} />
             ) : selectedRollDetail ? (
               <PPFRollDetailView
-                ppf={selectedRollDetail.ppf}
-                roll={selectedRollDetail.roll}
+                ppf={ppfs.find(item => item.id === selectedRollDetail.ppf.id) || selectedRollDetail.ppf}
+                roll={
+                  ppfs.find(item => item.id === selectedRollDetail.ppf.id)?.rolls?.find(
+                    item => item.id === selectedRollDetail.roll.id,
+                  ) || selectedRollDetail.roll
+                }
                 onBack={goBackToPPF}
               />
             ) : showUsedRolls ? (
@@ -1972,6 +1976,18 @@ function PPFRollDetailView({
   const recordedUsage = usages.reduce((total, usage) => total + usage.sqft, 0);
   const remainingStock = Number(roll.stock) || 0;
   const stockStatus = remainingStock <= 10 ? "Low / depleted" : "In stock";
+  const stockAdditions = [...(roll.stockAdditions || [])]
+    .filter(addition => Number(addition.amount) > 0)
+    .sort((a, b) => new Date(b.addedAt).getTime() - new Date(a.addedAt).getTime());
+  const formatStockAdditionDate = (dateValue: string) => {
+    const date = new Date(dateValue);
+    if (Number.isNaN(date.getTime())) return "Date unavailable";
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  };
 
   return (
     <div className="space-y-5">
@@ -2000,6 +2016,46 @@ function PPFRollDetailView({
           <p className={`mt-1 text-lg font-bold ${remainingStock <= 10 ? "text-orange-600" : "text-green-700"}`}>{stockStatus}</p>
         </CardContent></Card>
       </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <History className="h-4 w-4" />
+            Stock added
+          </CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Refill amounts and the date and time they were recorded, shown in India time.
+          </p>
+        </CardHeader>
+        <CardContent>
+          {stockAdditions.length === 0 ? (
+            <p className="py-5 text-center text-sm text-muted-foreground">
+              No stock additions were recorded for this roll yet. Earlier stock changes do not have a saved date and time.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b bg-muted/50">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Added</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stockAdditions.map((addition, index) => (
+                    <tr key={`${addition.addedAt}-${index}`} className="border-b last:border-0">
+                      <td className="px-3 py-2">{formatStockAdditionDate(addition.addedAt)}</td>
+                      <td className="px-3 py-2 text-right font-semibold">
+                        {Number(addition.amount).toLocaleString("en-IN")} sqft
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-3">

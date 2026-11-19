@@ -104,6 +104,10 @@ export const ppfRollSchema = z.object({
   id: z.string().optional(),
   name: z.string(),
   stock: z.coerce.number(), // sqft
+  stockAdditions: z.array(z.object({
+    amount: z.coerce.number().finite().positive(),
+    addedAt: z.string(),
+  })).optional(),
 });
 
 export const ppfMasterSchema = z.object({
