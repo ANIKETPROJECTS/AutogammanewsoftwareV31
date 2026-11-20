@@ -17,7 +17,6 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ResellOrder, AccessoryMaster, PPFMaster } from "@shared/schema";
-import autoGammaLogo from "@assets/logoAutogamma_1770051027228.png";
 import html2canvas from "html2canvas";
 
 const PAYMENT_MODES = [...PAYMENT_METHODS, "Cheque", "Credit"];
@@ -887,7 +886,9 @@ function ResellPrintableInvoice({ order }: { order: ResellOrder }) {
       {/* Header */}
       <div className="flex justify-between items-start border-b-2 border-red-600 pb-6 mb-6">
         <div className="space-y-3">
-          <img src={autoGammaLogo} alt="Auto Gamma" className="h-16 object-contain" />
+          <div className="flex h-16 items-center">
+            <span className="text-3xl font-extrabold tracking-tight text-red-600">Auto CRM</span>
+          </div>
           <div className="text-sm text-slate-600 space-y-0.5 max-w-xs">
             <p><span className="font-semibold text-slate-700">ADDRESS:</span> {BUSINESS_INFO.address}</p>
             <p><span className="font-semibold text-slate-700">CONTACT:</span> {BUSINESS_INFO.phone}</p>

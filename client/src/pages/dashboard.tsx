@@ -604,7 +604,7 @@ export default function DashboardPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-display font-bold text-gray-900">Dashboard Overview</h1>
-            <p className="text-muted-foreground mt-1">Welcome back, here's what's happening at Auto Gamma today.</p>
+            <p className="text-muted-foreground mt-1">Welcome back, here's what's happening in Auto CRM today.</p>
           </div>
           <div className="hidden sm:block text-sm text-muted-foreground font-medium bg-white px-4 py-2 rounded-lg border border-border">
             {new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
