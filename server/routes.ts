@@ -79,6 +79,24 @@ function getErrorDiagnostics(error: any) {
   };
 }
 
+async function createSeedUserIfPossible(email: string, password: string): Promise<boolean> {
+  try {
+    await storage.createUser({ email, password });
+    return true;
+  } catch (error: any) {
+    const isNullMobileNumberConflict =
+      error?.code === 11000 &&
+      error?.keyPattern?.mobileNumber === 1 &&
+      error?.keyValue?.mobileNumber == null;
+    if (!isNullMobileNumberConflict) throw error;
+
+    console.warn(
+      `[startup] Skipping seed account ${email}: the users collection has a unique mobileNumber index that conflicts with accounts without a mobile number.`,
+    );
+    return false;
+  }
+}
+
 async function readGeneratedInvoicePdf(filePath: string): Promise<Buffer> {
   const deadline = Date.now() + 5_000;
   let lastError: Error | undefined;
@@ -2931,11 +2949,9 @@ app.use((req, res, next) => {
     const defaultEmail = "abhishek@autogamma.in";
     const existing = await storage.getUserByEmail(defaultEmail);
     if (!existing) {
-      await storage.createUser({
-        email: defaultEmail,
-        password: "Abhishek@132231", // Matches the dummy login in screenshot roughly
-      });
-      console.log("Seeded default user:", defaultEmail);
+      if (await createSeedUserIfPossible(defaultEmail, "Abhishek@132231")) {
+        console.log("Seeded default user:", defaultEmail);
+      }
     }
 
     if (process.env.NODE_ENV === "development") {
@@ -2943,43 +2959,43 @@ app.use((req, res, next) => {
       const demoUser = await storage.getUserByEmail(demoEmail);
       let demoUserCreated = false;
       if (!demoUser) {
-        await storage.createUser({
-          email: demoEmail,
-          password: "Demo@123456",
-        });
-        demoUserCreated = true;
-        console.log("Seeded demo user:", demoEmail);
+        demoUserCreated = await createSeedUserIfPossible(demoEmail, "Demo@123456");
+        if (demoUserCreated) console.log("Seeded demo user:", demoEmail);
       }
 
-      let demoEmployee = (await storage.getTechnicians()).find(
-        (technician) => technician.name === "Demo Employee",
-      );
-      if (!demoEmployee) {
-        demoEmployee = await storage.createTechnician({
-          name: "Demo Employee",
-          specialty: "Workshop",
-          phone: "9999999999",
-          status: "active",
-          monthlySalary: 30000,
-          joiningDate: "2025-01-15",
-        });
-      }
-      // Seed the demo loan only during the initial demo-user setup. If a user
-      // deletes it later, it must not be recreated on the next API refresh.
-      if (demoUserCreated && demoEmployee.id) {
-        const demoLoan = await storage.createEmployeeLoan({
-          employeeId: demoEmployee.id,
-          amount: 50000,
-          monthlyRepayment: 5000,
-          loanDate: "2026-08-01",
-          firstRepaymentDate: "2026-09-01",
-          notes: "Development demo loan",
-        });
-        await storage.addLoanRepayment(demoLoan.id!, {
-          amount: 5000,
-          date: "2026-09-01",
-          notes: "Demo repayment",
-        });
+      if (demoUser || demoUserCreated) {
+        let demoEmployee = (await storage.getTechnicians()).find(
+          (technician) => technician.name === "Demo Employee",
+        );
+        if (!demoEmployee) {
+          demoEmployee = await storage.createTechnician({
+            name: "Demo Employee",
+            specialty: "Workshop",
+            phone: "9999999999",
+            status: "active",
+            monthlySalary: 30000,
+            joiningDate: "2025-01-15",
+          });
+        }
+        // Seed the demo loan only during the initial demo-user setup. If a user
+        // deletes it later, it must not be recreated on the next API refresh.
+        if (demoUserCreated && demoEmployee.id) {
+          const demoLoan = await storage.createEmployeeLoan({
+            employeeId: demoEmployee.id,
+            amount: 50000,
+            monthlyRepayment: 5000,
+            loanDate: "2026-08-01",
+            firstRepaymentDate: "2026-09-01",
+            notes: "Development demo loan",
+          });
+          await storage.addLoanRepayment(demoLoan.id!, {
+            amount: 5000,
+            date: "2026-09-01",
+            notes: "Demo repayment",
+          });
+        }
+      } else {
+        console.warn("[startup] Skipping development demo data because the demo account was not created.");
       }
     }
   } else {

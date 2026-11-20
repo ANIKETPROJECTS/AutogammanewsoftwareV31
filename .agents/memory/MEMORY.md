@@ -14,3 +14,4 @@
 - [Painting & Denting panels](painting-denting-panel-pricing.md) — standard panels cost ₹3,500; custom panel names are added within the job-card section, not the service catalog.
 - [PPF roll tracking](ppf-roll-tracking.md) — preserve each roll’s stable ID and use it to show that roll’s stock and job-card usage.
 - [Invoice mark-as-paid behavior](invoice-mark-as-paid.md) — payment status follows entered amounts only; the checkbox must never invent payments or fill balances.
+- [MongoDB seed account index](mongodb-seed-account-index.md) — external user collections may enforce unique mobile numbers even when app seed accounts omit that field.
