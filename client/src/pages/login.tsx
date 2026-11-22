@@ -9,6 +9,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { loginSchema, LoginUser } from "@shared/schema";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { motion } from "framer-motion";
+import loginBgImage from "@assets/2024-01-28_1770050818566.png";
+import logoImage from "@assets/logoAutogamma_1770051594473.png";
 
 export default function LoginPage() {
   const { login, isLoggingIn } = useAuth();
@@ -27,7 +29,14 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center relative bg-black/90 overflow-hidden">
-      <div className="absolute inset-0 z-0 bg-gradient-to-br from-slate-950 via-slate-900 to-red-950" />
+      {/* Background Image with Overlay */}
+      <div className="absolute inset-0 z-0">
+        <img
+          src={loginBgImage}
+          alt="Auto Gamma Storefront"
+          className="w-full h-full object-cover"
+        />
+      </div>
 
       <motion.div 
         initial={{ opacity: 0, y: 20 }}
@@ -37,7 +46,11 @@ export default function LoginPage() {
       >
         <Card className="bg-white rounded-2xl shadow-2xl overflow-hidden border-none p-8 md:p-10">
           <div className="flex flex-col items-center mb-8">
-            <h1 className="mb-2 text-3xl font-extrabold tracking-tight text-red-600">Auto CRM</h1>
+            <img
+              src={logoImage}
+              alt="Auto Gamma Logo"
+              className="h-16 w-auto mb-2"
+            />
             <p className="text-muted-foreground font-medium">Management CRM</p>
           </div>
 

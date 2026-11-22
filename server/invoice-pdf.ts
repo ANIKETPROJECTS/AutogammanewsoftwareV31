@@ -1,5 +1,8 @@
 import { calculateGstAmounts, splitGstAmount, formatGstAmount } from "@shared/gst";
 import { complimentaryInvoiceNote, invoiceServiceItems } from "@shared/invoice-display";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { deflateSync, inflateSync } from "node:zlib";
 
 type PdfInvoiceItem = {
   name?: string;
@@ -36,6 +39,108 @@ type PdfInvoice = {
   date: string;
   payments?: Array<{ amount?: number; method?: string; date?: string }>;
 };
+
+type PdfImage = {
+  width: number;
+  height: number;
+  rgb: Buffer;
+  alpha: Buffer;
+};
+
+let autoGammaLogo: PdfImage | null | undefined;
+
+function paethPredictor(left: number, above: number, upperLeft: number): number {
+  const estimate = left + above - upperLeft;
+  const leftDistance = Math.abs(estimate - left);
+  const aboveDistance = Math.abs(estimate - above);
+  const upperLeftDistance = Math.abs(estimate - upperLeft);
+  if (leftDistance <= aboveDistance && leftDistance <= upperLeftDistance) return left;
+  if (aboveDistance <= upperLeftDistance) return above;
+  return upperLeft;
+}
+
+function loadAutoGammaLogo(): PdfImage | null {
+  if (autoGammaLogo !== undefined) return autoGammaLogo;
+
+  const candidates = [
+    resolve(process.cwd(), "client/src/assets/autogamma-logo.png"),
+    resolve(process.cwd(), "attached_assets/image_1769446487293.png"),
+  ];
+  const filePath = candidates.find((candidate) => existsSync(candidate));
+  if (!filePath) {
+    autoGammaLogo = null;
+    return autoGammaLogo;
+  }
+
+  try {
+    const png = readFileSync(filePath);
+    if (png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(12) !== 0x49484452) {
+      autoGammaLogo = null;
+      return autoGammaLogo;
+    }
+
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    const bitDepth = png[24];
+    const colorType = png[25];
+    if (bitDepth !== 8 || colorType !== 6) {
+      autoGammaLogo = null;
+      return autoGammaLogo;
+    }
+
+    const idat: Buffer[] = [];
+    let offset = 8;
+    while (offset + 8 <= png.length) {
+      const length = png.readUInt32BE(offset);
+      const type = png.subarray(offset + 4, offset + 8).toString("ascii");
+      const data = png.subarray(offset + 8, offset + 8 + length);
+      if (type === "IDAT") idat.push(data);
+      offset += 12 + length;
+      if (type === "IEND") break;
+    }
+
+    const inflated = inflateSync(Buffer.concat(idat));
+    const bytesPerPixel = 4;
+    const rowLength = width * bytesPerPixel;
+    const raw = Buffer.alloc(height * rowLength);
+    let sourceOffset = 0;
+    for (let row = 0; row < height; row += 1) {
+      const filter = inflated[sourceOffset++];
+      const rowOffset = row * rowLength;
+      const previousRowOffset = (row - 1) * rowLength;
+      for (let column = 0; column < rowLength; column += 1) {
+        const rawByte = inflated[sourceOffset++];
+        const left = column >= bytesPerPixel ? raw[rowOffset + column - bytesPerPixel] : 0;
+        const above = row > 0 ? raw[previousRowOffset + column] : 0;
+        const upperLeft =
+          row > 0 && column >= bytesPerPixel
+            ? raw[previousRowOffset + column - bytesPerPixel]
+            : 0;
+        let value = rawByte;
+        if (filter === 1) value = rawByte + left;
+        else if (filter === 2) value = rawByte + above;
+        else if (filter === 3) value = rawByte + Math.floor((left + above) / 2);
+        else if (filter === 4) value = rawByte + paethPredictor(left, above, upperLeft);
+        raw[rowOffset + column] = value & 0xff;
+      }
+    }
+
+    const rgb = Buffer.alloc(width * height * 3);
+    const alpha = Buffer.alloc(width * height);
+    for (let index = 0; index < width * height; index += 1) {
+      rgb[index * 3] = raw[index * 4];
+      rgb[index * 3 + 1] = raw[index * 4 + 1];
+      rgb[index * 3 + 2] = raw[index * 4 + 2];
+      alpha[index] = raw[index * 4 + 3];
+    }
+    autoGammaLogo = { width, height, rgb, alpha };
+    return autoGammaLogo;
+  } catch (error) {
+    console.warn("[invoice-pdf] Unable to load the Auto Gamma logo:", error);
+    autoGammaLogo = null;
+    return autoGammaLogo;
+  }
+}
 
 function pdfText(value: unknown): string {
   return String(value ?? "")
@@ -154,17 +259,19 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   const businessAddress =
     "Shop no. 09 & 10, Shreeji Parasio, Prasad Hotel Road, Badlapur, Maharashtra 421503";
   const businessEmail = invoice.business === "AGNX" ? "" : "support@autogamma.in";
+  const logo = invoice.business === "Auto Gamma" ? loadAutoGammaLogo() : null;
+
   // This follows the same sections and business-specific rules as PrintableInvoice.
-  if (invoice.business === "Auto Gamma") {
-    pages[pageIndex].push("0.86 0.15 0.15 rg");
-    textAt("Auto CRM", 50, 780, 24, true);
-    pages[pageIndex].push("0 0 0 rg");
+  if (logo) {
+    pages[pageIndex].push(
+      `q 170 0 0 ${Math.round(170 * logo.height / logo.width)} 50 748 cm /Logo Do Q`,
+    );
   } else {
     pages[pageIndex].push("1 0 0 rg");
     textAt("AGNX", 50, 780, 24, true);
     pages[pageIndex].push("0 0 0 rg");
   }
-  let headerY = 742;
+  let headerY = logo ? 730 : 742;
   if (invoice.business !== "AGNX") {
     for (const addressLine of wrapText(businessAddress, 52)) {
       textAt(`ADDRESS: ${addressLine}`, 50, headerY, 8, false);
@@ -348,6 +455,33 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   const pageObjectIds: number[] = [];
   const contentObjectIds: number[] = [];
   let nextObjectId = 5;
+  let logoObjectId: number | undefined;
+  let logoMaskObjectId: number | undefined;
+
+  if (logo) {
+    logoObjectId = nextObjectId++;
+    logoMaskObjectId = nextObjectId++;
+    objects[logoObjectId] = Buffer.concat([
+      Buffer.from(
+        `<< /Type /XObject /Subtype /Image /Width ${logo.width} /Height ${logo.height} ` +
+          `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode ` +
+          `/SMask ${logoMaskObjectId} 0 R /Length ${deflateSync(logo.rgb).length} >>\nstream\n`,
+        "ascii",
+      ),
+      deflateSync(logo.rgb),
+      Buffer.from("\nendstream", "ascii"),
+    ]);
+    objects[logoMaskObjectId] = Buffer.concat([
+      Buffer.from(
+        `<< /Type /XObject /Subtype /Image /Width ${logo.width} /Height ${logo.height} ` +
+          `/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode ` +
+          `/Length ${deflateSync(logo.alpha).length} >>\nstream\n`,
+        "ascii",
+      ),
+      deflateSync(logo.alpha),
+      Buffer.from("\nendstream", "ascii"),
+    ]);
+  }
 
   for (const page of pages) {
     const pageObjectId = nextObjectId++;
@@ -359,7 +493,8 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
       `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`;
     objects[pageObjectId] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] ` +
-      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> ` +
+      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> ` +
+      `${logoObjectId ? `/XObject << /Logo ${logoObjectId} 0 R >> ` : ""}>> ` +
       `/Contents ${contentObjectId} 0 R >>`;
   }
 

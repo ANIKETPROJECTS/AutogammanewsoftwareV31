@@ -37,6 +37,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
+import autoGammaLogo from "@assets/image_1769446487293.png";
 
 const GOOGLE_REVIEW_URL = "https://g.page/r/CTZwMy1Ct5JZEBE/review";
 const INSTAGRAM_URL = "https://www.instagram.com/auto_gamma_/?hl=en";
@@ -84,13 +85,14 @@ function DatePickerButton({
   );
 }
 
-const BUSINESS_INFO: Record<string, { name: string; address: string; phone: string; email: string; website: string }> = {
+const BUSINESS_INFO: Record<string, { name: string; address: string; phone: string; email: string; website: string; logo: string | null }> = {
   "Auto Gamma": {
     name: "Auto Gamma",
     address: "Shop no. 09 & 10, Shreeji Parasio, Prasad Hotel Road, near Panvel Highway, beside Tulsi Aangan Soc, Katrap, Badlapur, Maharashtra 421503",
     phone: "+91 77380 16768",
     email: "support@autogamma.in",
     website: "www.autogamma.in",
+    logo: autoGammaLogo,
   },
   "AGNX": {
     name: "AGNX",
@@ -98,6 +100,7 @@ const BUSINESS_INFO: Record<string, { name: string; address: string; phone: stri
     phone: "+91 77380 16768",
     email: "support@autogamma.in",
     website: "www.autogamma.in",
+    logo: null,
   }
 };
 
@@ -131,14 +134,13 @@ function InvoiceHeader({ business, invoiceNo, date }: { business: string; invoic
     <div className="flex justify-between items-start border-b-2 border-red-600 pb-6 mb-6">
       {/* Left Side: Logo/Text and Business Details */}
       <div className="space-y-3">
-        <div className="h-16 flex items-center">
-          <span className={business === "AGNX"
-            ? "text-4xl font-black text-red-600 tracking-tighter italic"
-            : "text-3xl font-extrabold tracking-tight text-red-600"
-          }>
-            {business === "AGNX" ? "AGNX" : "Auto CRM"}
-          </span>
-        </div>
+        {business === "AGNX" ? (
+          <div className="h-16 flex items-center">
+            <span className="text-4xl font-black text-red-600 tracking-tighter italic">AGNX</span>
+          </div>
+        ) : (
+          <img src={businessInfo.logo!} alt={businessInfo.name} className="h-16 object-contain" />
+        )}
         <div className="text-sm text-slate-600 space-y-0.5 max-w-xs">
           {business !== "AGNX" && (
             <p><span className="font-semibold text-slate-700">ADDRESS:</span> {businessInfo.address}</p>

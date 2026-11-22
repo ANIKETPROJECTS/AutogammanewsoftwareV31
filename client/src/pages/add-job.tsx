@@ -194,6 +194,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
+import logoImage from "@/assets/autogamma-logo.png";
 
 function SelfKioskHome({
   onOpenInquiry,
@@ -215,7 +216,7 @@ function SelfKioskHome({
 
       <div className="relative mx-auto flex min-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col">
         <header className="flex items-center justify-center border-b border-slate-200/80 pb-2 sm:pb-4 md:pb-2 lg:pb-5">
-          <span className="text-2xl font-extrabold tracking-tight text-red-600 sm:text-3xl">Auto CRM</span>
+          <img src={logoImage} alt="Auto Gamma" className="h-10 w-auto object-contain sm:h-12 lg:h-14" />
         </header>
 
         <main className="flex flex-1 flex-col justify-start pb-3 pt-0 sm:py-5 lg:justify-center lg:py-6">

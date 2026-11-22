@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import logoImage from "@assets/logoAutogamma_1770051594473.png";
 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
@@ -53,9 +54,13 @@ export function Sidebar() {
   return (
     <div className="h-screen w-20 bg-white border-r border-border flex flex-col fixed left-0 top-0 overflow-hidden z-50">
       <div className="flex h-14 items-center justify-center border-b border-border/50 px-2">
-        <span className="text-center text-[10px] font-extrabold leading-tight tracking-tight text-red-600">
-          Auto CRM
-        </span>
+        <div className="flex items-center justify-center">
+          <img
+            src={logoImage}
+            alt="Auto Gamma Logo"
+            className="h-auto max-w-[62px] object-contain"
+          />
+        </div>
       </div>
 
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-1.5 py-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
