@@ -38,6 +38,7 @@ type PdfInvoice = {
   totalAmount: number;
   date: string;
   payments?: Array<{ amount?: number; method?: string; date?: string }>;
+  documentType?: "invoice" | "quotation";
 };
 
 type PdfImage = {
@@ -214,6 +215,8 @@ function itemDescriptionLines(item: PdfInvoiceItem): string[] {
 }
 
 export function createInvoicePdf(invoice: PdfInvoice): Buffer {
+  const documentType = invoice.documentType || "invoice";
+  const isQuotation = documentType === "quotation";
   const pages: string[][] = [[]];
   let pageIndex = 0;
   let y = 790;
@@ -286,7 +289,7 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
     textAt("WEBSITE: www.autogamma.in", 50, headerY, 8);
   }
 
-  textAt("INVOICE DETAILS", 425, 790, 8, true);
+  textAt(isQuotation ? "QUOTATION DETAILS" : "INVOICE DETAILS", 425, 790, 8, true);
   textAt(`#${invoice.invoiceNo}`, 425, 775, 16, true);
   textAt(formatDate(invoice.date), 425, 758, 9);
   if (invoice.business === "Auto Gamma") textAt("GST: 27ACEFA1874A1ZS", 425, 743, 8, true);
@@ -299,7 +302,7 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
     payment => (Number(payment.amount) || 0) > 0,
   );
   const panelTop = y;
-  const paymentHeight = Math.max(158, 145 + invoicePayments.length * 12);
+  const paymentHeight = isQuotation ? 104 : Math.max(158, 145 + invoicePayments.length * 12);
   box(panelTop, paymentHeight);
   textAt("BILL TO", 65, panelTop - 17, 8, true);
   textAt(invoice.customerName, 65, panelTop - 33, 13, true);
@@ -314,7 +317,7 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   textAt(`Year: ${invoice.vehicleYear || "-"}`, 360, panelTop - 48, 8);
   textAt(`License Plate: ${invoice.licensePlate || "-"}`, 360, panelTop - 62, 8);
   if (invoice.vehicleType) textAt(`Type: ${invoice.vehicleType}`, 360, panelTop - 76, 8);
-  {
+  if (!isQuotation) {
     const paid = invoicePayments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
     const remaining = Math.max(0, Math.round(Number(invoice.totalAmount) || 0) - Math.round(paid));
     const isPaid = Number(invoice.totalAmount) <= 0 || remaining === 0;
@@ -436,16 +439,20 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   lineAt(y, 50, 545, 0.8);
   pages[pageIndex].push("0 0 0 rg");
   y -= 18;
-  textAt(
-    "Please Note: Please be advised that the booking amount mentioned in this invoice is non-refundable. This amount",
-    50,
-    y,
-    8,
-  );
-  y -= 12;
-  textAt("secures your reservation and cannot be returned in case of cancellation or modification.", 50, y, 8);
+  if (isQuotation) {
+    textAt("This quotation is a price estimate, not a tax invoice or job card.", 50, y, 8);
+  } else {
+    textAt(
+      "Please Note: Please be advised that the booking amount mentioned in this invoice is non-refundable. This amount",
+      50,
+      y,
+      8,
+    );
+    y -= 12;
+    textAt("secures your reservation and cannot be returned in case of cancellation or modification.", 50, y, 8);
+  }
   y -= 30;
-  textAt("Thank You For Your Business", 205, y, 11, true);
+  textAt(isQuotation ? "Quotation — Draft Only" : "Thank You For Your Business", 205, y, 11, true);
 
   const objects: Array<string | Buffer | undefined> = [];
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";

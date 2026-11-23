@@ -120,12 +120,15 @@ async function readGeneratedInvoicePdf(filePath: string): Promise<Buffer> {
   throw lastError || new Error("The Invoice Preview print engine did not create a PDF.");
 }
 
-async function createInvoicePdfFromPreview(invoice: any): Promise<Buffer> {
-  const tempDir = await mkdtemp(join(tmpdir(), "autogamma-invoice-"));
-  const outputPath = join(tempDir, "invoice.pdf");
+async function createInvoicePdfFromPreview(
+  invoice: any,
+  documentType: "invoice" | "quotation" = "invoice",
+): Promise<Buffer> {
+  const tempDir = await mkdtemp(join(tmpdir(), `autogamma-${documentType}-`));
+  const outputPath = join(tempDir, `${documentType}.pdf`);
   const encodedInvoice = Buffer.from(JSON.stringify(invoice), "utf8").toString("base64url");
   const port = Number(process.env.PORT || 5000);
-  const previewUrl = `http://127.0.0.1:${port}/invoice-pdf?data=${encodedInvoice}`;
+  const previewUrl = `http://127.0.0.1:${port}/invoice-pdf?data=${encodedInvoice}&type=${documentType}`;
   const chromiumCandidates = Array.from(
     new Set(
       [
@@ -178,19 +181,19 @@ async function createInvoicePdfFromPreview(invoice: any): Promise<Buffer> {
     return await readGeneratedInvoicePdf(outputPath);
   } catch (error: any) {
     try {
-      const fallbackPdf = createInvoicePdf(invoice);
+      const fallbackPdf = createInvoicePdf({ ...invoice, documentType });
       if (fallbackPdf.length === 0 || fallbackPdf.subarray(0, 5).toString("ascii") !== "%PDF-") {
         throw new Error("The server-side invoice renderer returned an invalid PDF.");
       }
 
       console.warn(
-        "[WHATSAPP INVOICE] Browser PDF export failed; using the server-side invoice renderer.",
+        `[WHATSAPP ${documentType.toUpperCase()}] Browser PDF export failed; using the server-side renderer.`,
         getErrorDiagnostics(error),
       );
       return fallbackPdf;
     } catch (fallbackError: any) {
       throw new Error(
-        `Invoice Preview PDF generation failed: ${error?.message || error}; ` +
+          `${documentType} PDF generation failed: ${error?.message || error}; ` +
           `server-side PDF fallback failed: ${fallbackError?.message || fallbackError}`,
       );
     }
@@ -513,6 +516,11 @@ type InvoiceTemplateComponent = {
   parameters: Array<Record<string, unknown>>;
 };
 
+type DocumentTemplateTextValues = {
+  positional: string[];
+  named: Record<string, string>;
+};
+
 function createInvoiceDocumentParameter(document: InvoiceDocumentReference) {
   const documentValue: Record<string, string> = {
     filename: document.filename,
@@ -522,7 +530,7 @@ function createInvoiceDocumentParameter(document: InvoiceDocumentReference) {
   } else if (document.link) {
     documentValue.link = document.link;
   } else {
-    throw new Error("Invoice document media is not available for the WhatsApp template.");
+    throw new Error("Document media is not available for the WhatsApp template.");
   }
 
   return {
@@ -531,16 +539,18 @@ function createInvoiceDocumentParameter(document: InvoiceDocumentReference) {
   };
 }
 
-async function getApprovedInvoiceTemplateComponents(
+async function getApprovedDocumentTemplateComponents(
   phoneNumberId: string,
   customerName: string,
   document: InvoiceDocumentReference,
+  templateName: string,
+  textValues: DocumentTemplateTextValues,
 ): Promise<InvoiceTemplateComponent[] | undefined> {
   try {
     const businessAccountId = String(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || "").trim();
     if (!businessAccountId) {
       console.warn(
-        "[WHATSAPP INVOICE] WHATSAPP_BUSINESS_ACCOUNT_ID is not configured; using fallback template candidates.",
+        "[WHATSAPP DOCUMENT] WHATSAPP_BUSINESS_ACCOUNT_ID is not configured; using fallback template components.",
       );
       return undefined;
     }
@@ -555,13 +565,13 @@ async function getApprovedInvoiceTemplateComponents(
         (item: any) => String(item?.id || "") === phoneNumberId,
       );
       if (!phoneBelongsToWaba) {
-        console.warn("[WHATSAPP INVOICE] Configured WABA does not contain the sending phone number.", {
+        console.warn("[WHATSAPP DOCUMENT] Configured WABA does not contain the sending phone number.", {
           phoneNumberCount: phoneNumbersBody.data.length,
         });
         return undefined;
       }
     } else {
-      console.warn("[WHATSAPP INVOICE] Could not validate the sending phone against the configured WABA:", {
+      console.warn("[WHATSAPP DOCUMENT] Could not validate the sending phone against the configured WABA:", {
         status: phoneNumbersResponse.status,
         errorCode: phoneNumbersBody?.error?.code,
         errorMessage: phoneNumbersBody?.error?.message,
@@ -569,12 +579,13 @@ async function getApprovedInvoiceTemplateComponents(
     }
 
     const templatesResponse = await whatsappGraphRequest(
-      `/v23.0/${encodeURIComponent(businessAccountId)}/message_templates?name=invoice_message&fields=name,language,status,category,parameter_format,components`,
+      `/v23.0/${encodeURIComponent(businessAccountId)}/message_templates?name=${encodeURIComponent(templateName)}&fields=name,language,status,category,parameter_format,components`,
       { method: "GET" },
     );
     const templatesBody = await templatesResponse.json().catch(() => ({}));
     if (!templatesResponse.ok) {
-      console.warn("[WHATSAPP INVOICE] Could not retrieve invoice template metadata:", {
+      console.warn("[WHATSAPP DOCUMENT] Could not retrieve template metadata:", {
+        templateName,
         status: templatesResponse.status,
         errorCode: templatesBody?.error?.code,
         errorMessage: templatesBody?.error?.message,
@@ -584,12 +595,13 @@ async function getApprovedInvoiceTemplateComponents(
 
     const template = templatesBody?.data?.find(
       (item: any) =>
-        item?.name === "invoice_message" &&
+        item?.name === templateName &&
         item?.language === "en_US" &&
         item?.status === "APPROVED",
     );
     if (!template) {
-      console.warn("[WHATSAPP INVOICE] Approved en_US invoice template was not found:", {
+      console.warn("[WHATSAPP DOCUMENT] Approved en_US template was not found:", {
+        templateName,
         returnedTemplates: Array.isArray(templatesBody?.data) ? templatesBody.data.length : 0,
         templateStatuses: Array.isArray(templatesBody?.data)
           ? templatesBody.data.map((item: any) => ({
@@ -622,10 +634,12 @@ async function getApprovedInvoiceTemplateComponents(
 
       variableComponents.push({
         type: type.toLowerCase() as "body" | "header",
-        parameters: variableMatches.map((match: string) => {
+        parameters: variableMatches.map((match: string, index: number) => {
           const parameter: Record<string, unknown> = {
             type: "text",
-            text: customerName,
+          text: parameterFormat === "NAMED"
+            ? textValues.named[match.slice(2, -2).trim().toLowerCase()] || customerName
+            : textValues.positional[index] || customerName,
           };
           if (parameterFormat === "NAMED") {
             parameter.parameter_name = match.slice(2, -2).trim();
@@ -635,7 +649,8 @@ async function getApprovedInvoiceTemplateComponents(
       });
     }
 
-    console.log("[WHATSAPP INVOICE] Loaded invoice template metadata:", {
+    console.log("[WHATSAPP DOCUMENT] Loaded template metadata:", {
+      templateName,
       parameterFormat,
       category: template.category,
       components: variableComponents,
@@ -649,15 +664,20 @@ async function getApprovedInvoiceTemplateComponents(
 
     return variableComponents;
   } catch (error: any) {
-    console.warn("[WHATSAPP INVOICE] Template metadata lookup failed:", error?.message || error);
+    console.warn("[WHATSAPP DOCUMENT] Template metadata lookup failed:", { templateName, message: error?.message || error });
     return undefined;
   }
 }
 
-async function sendInvoiceTemplateMessage(
+async function sendDocumentTemplateMessage(
   customerName: string,
   phone: string,
   document: InvoiceDocumentReference,
+  templateName: string,
+  textValues: DocumentTemplateTextValues = {
+    positional: [customerName],
+    named: { customer_name: customerName },
+  },
 ) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!phoneNumberId) {
@@ -669,10 +689,12 @@ async function sendInvoiceTemplateMessage(
     return { status: "skipped" as const, reason: "Customer phone number is invalid for WhatsApp" };
   }
 
-  const discoveredComponents = await getApprovedInvoiceTemplateComponents(
+  const discoveredComponents = await getApprovedDocumentTemplateComponents(
     phoneNumberId,
     customerName,
     document,
+    templateName,
+    textValues,
   );
   const componentVariants: InvoiceTemplateComponent[][] = discoveredComponents
     ? [discoveredComponents]
@@ -700,7 +722,7 @@ async function sendInvoiceTemplateMessage(
           to: recipient,
           type: "template",
           template: {
-            name: "invoice_message",
+            name: templateName,
             language: { code: "en_US" },
             components,
           },
@@ -716,7 +738,8 @@ async function sendInvoiceTemplateMessage(
     }
 
     lastBody = body;
-    console.warn("[WHATSAPP INVOICE] Template candidate rejected:", {
+    console.warn("[WHATSAPP DOCUMENT] Template request rejected:", {
+      templateName,
       componentTypes: components.map((component) => component.type),
       parameterCounts: components.map((component) => component.parameters.length),
       errorCode: body?.error?.code,
@@ -725,7 +748,7 @@ async function sendInvoiceTemplateMessage(
     break;
   }
 
-  throw new Error(whatsappErrorMessage(lastBody, "WhatsApp rejected the invoice template message."));
+  throw new Error(whatsappErrorMessage(lastBody, `WhatsApp rejected the ${templateName} template message.`));
 }
 
 async function seedHsnCodes() {
@@ -2055,10 +2078,11 @@ app.use((req, res, next) => {
       }
 
       sendStage = "send_invoice_template";
-      const templateResult = await sendInvoiceTemplateMessage(
+      const templateResult = await sendDocumentTemplateMessage(
         invoice.customerName,
         invoice.phoneNumber,
         { mediaId: uploadBody.id, filename },
+        "invoice_message",
       );
       if (templateResult.status !== "sent") {
         throw new Error(templateResult.reason);
@@ -2084,6 +2108,139 @@ app.use((req, res, next) => {
       res.status(502).json({
         message: error?.message || "Unable to send invoice on WhatsApp.",
         stage: sendStage,
+      });
+    }
+  });
+
+  app.post("/api/quotations/:id/send-whatsapp", async (req, res) => {
+    if (!(req.session as any).userId) {
+      return res.status(401).send("Unauthorized");
+    }
+
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const missingWhatsAppConfig: string[] = [];
+    if (!phoneNumberId) missingWhatsAppConfig.push("WHATSAPP_PHONE_NUMBER_ID");
+    if (!process.env.WHATSAPP_ACCESS_TOKEN) missingWhatsAppConfig.push("WHATSAPP_ACCESS_TOKEN");
+    if (!phoneNumberId || !process.env.WHATSAPP_ACCESS_TOKEN) {
+      return res.status(503).json({
+        message: `WhatsApp sending is not configured on this server. Set: ${missingWhatsAppConfig.join(", ")}.`,
+      });
+    }
+
+    let sendStage = "load_quotation";
+    const acceptedDocuments: Array<{ business: string; messageId: string }> = [];
+    try {
+      const quotation = await storage.getQuotation(req.params.id);
+      if (!quotation) return res.status(404).json({ message: "Quotation not found" });
+
+      const recipient = normalizeWhatsappRecipient(quotation.phoneNumber);
+      if (!recipient || recipient.length < 10) {
+        return res.status(400).json({ message: "Customer phone number is invalid for WhatsApp." });
+      }
+      if (!quotation.documents?.length) {
+        return res.status(400).json({ message: "This quotation has no business documents to send." });
+      }
+
+      const templateName = String(process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME || "quotation_message").trim();
+      for (const document of quotation.documents) {
+        const printableDocument = {
+          invoiceNo: quotation.quotationNo,
+          jobCardId: "",
+          business: document.business,
+          customerName: quotation.customerName,
+          phoneNumber: quotation.phoneNumber,
+          emailAddress: quotation.emailAddress || "",
+          customerGstNumber: quotation.customerGstNumber || "",
+          vehicleInfo: `${quotation.vehicleYear || ""} ${quotation.vehicleMake || ""} ${quotation.vehicleModel || ""}`.trim(),
+          vehicleMake: quotation.vehicleMake || "",
+          vehicleModel: quotation.vehicleModel || "",
+          vehicleYear: quotation.vehicleYear || "",
+          licensePlate: quotation.licensePlate || "",
+          vehicleType: quotation.vehicleType || "",
+          items: document.items,
+          subtotal: document.subtotal,
+          discount: document.discount,
+          laborCharge: document.laborCharge,
+          gstPercentage: document.gstPercentage,
+          gstMode: document.gstMode,
+          gstAmount: document.gstAmount,
+          totalAmount: document.totalAmount,
+          date: quotation.date,
+          isPaid: false,
+          payments: [],
+        };
+
+        sendStage = `render_${document.business.replace(/\s+/g, "_").toLowerCase()}_quotation_pdf`;
+        const pdf = await createInvoicePdfFromPreview(printableDocument, "quotation");
+        const filename = `Quotation_${quotation.quotationNo}_${document.business.replace(/[^a-z0-9]+/gi, "_")}.pdf`;
+        const uploadForm = new FormData();
+        uploadForm.append("messaging_product", "whatsapp");
+        uploadForm.append("type", "application/pdf");
+        const pdfBytes = new Uint8Array(pdf.byteLength);
+        pdf.copy(pdfBytes);
+        uploadForm.append("file", new Blob([pdfBytes.buffer as ArrayBuffer], { type: "application/pdf" }), filename);
+
+        sendStage = `upload_${document.business.replace(/\s+/g, "_").toLowerCase()}_quotation_pdf`;
+        const uploadResponse = await whatsappGraphRequest(
+          `/v23.0/${encodeURIComponent(phoneNumberId)}/media`,
+          { method: "POST", body: uploadForm },
+        );
+        const uploadBody = await uploadResponse.json().catch(() => ({}));
+        if (!uploadResponse.ok || !uploadBody.id) {
+          throw new Error(whatsappErrorMessage(uploadBody, "WhatsApp rejected the quotation PDF upload."));
+        }
+
+        sendStage = `send_${document.business.replace(/\s+/g, "_").toLowerCase()}_quotation_template`;
+        const result = await sendDocumentTemplateMessage(
+          quotation.customerName,
+          quotation.phoneNumber,
+          { mediaId: uploadBody.id, filename },
+          templateName,
+          {
+            positional: [
+              quotation.customerName,
+              quotation.quotationNo,
+              String(Math.round(Number(document.totalAmount) || 0)),
+              document.business,
+            ],
+            named: {
+              customer_name: quotation.customerName,
+              quotation_number: quotation.quotationNo,
+              quotation_no: quotation.quotationNo,
+              total_amount: String(Math.round(Number(document.totalAmount) || 0)),
+              business: document.business,
+            },
+          },
+        );
+        if (result.status !== "sent") throw new Error(result.reason);
+        acceptedDocuments.push({ business: document.business, messageId: result.messageId });
+      }
+
+      console.log("[WHATSAPP QUOTATION] Meta accepted quotation documents:", {
+        recipient,
+        quotationNo: quotation.quotationNo,
+        documentsSent: acceptedDocuments.length,
+      });
+      return res.json({
+        quotationNo: quotation.quotationNo,
+        recipient,
+        status: "accepted",
+        documentsSent: acceptedDocuments.length,
+        documents: acceptedDocuments,
+      });
+    } catch (error: any) {
+      console.error("[WHATSAPP QUOTATION] Send failed:", {
+        stage: sendStage,
+        acceptedDocuments: acceptedDocuments.length,
+        ...getErrorDiagnostics(error),
+      });
+      const partialMessage = acceptedDocuments.length
+        ? ` Meta accepted ${acceptedDocuments.length} document(s) before the remaining send failed; check WhatsApp before retrying.`
+        : "";
+      return res.status(502).json({
+        message: `${error?.message || "Unable to send quotation on WhatsApp."}${partialMessage}`,
+        stage: sendStage,
+        acceptedDocuments,
       });
     }
   });

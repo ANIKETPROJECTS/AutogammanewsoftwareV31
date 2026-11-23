@@ -711,8 +711,10 @@ const quotationMongoSchema = new mongoose.Schema({
     gstAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true },
   }],
+  sourceData: { type: mongoose.Schema.Types.Mixed, default: null },
   date: { type: String, required: true },
-  status: { type: String, enum: ["draft"], default: "draft" },
+  status: { type: String, enum: ["draft", "converted"], default: "draft" },
+  convertedJobCardId: { type: String, default: "" },
   createdAt: { type: String, required: true },
   updatedAt: { type: String, required: true },
 });
@@ -3501,7 +3503,6 @@ export class MongoStorage implements IStorage {
     return quotations.map((quotation: any) => ({
       ...quotation,
       id: quotation._id.toString(),
-      status: "draft" as const,
       documents: quotation.documents || [],
     })) as Quotation[];
   }
@@ -3512,7 +3513,6 @@ export class MongoStorage implements IStorage {
     return {
       ...quotation,
       id: quotation._id.toString(),
-      status: "draft",
       documents: quotation.documents || [],
     } as Quotation;
   }
@@ -3550,7 +3550,7 @@ export class MongoStorage implements IStorage {
     delete updates.createdAt;
     const updated = await QuotationModel.findByIdAndUpdate(
       id,
-      { ...updates, status: "draft", updatedAt: new Date().toISOString() },
+      { ...updates, updatedAt: new Date().toISOString() },
       { new: true, runValidators: true },
     ).lean() as any;
     if (!updated) return undefined;
@@ -3558,7 +3558,6 @@ export class MongoStorage implements IStorage {
       ...updated,
       id: updated._id.toString(),
       documents: updated.documents || [],
-      status: "draft",
     } as Quotation;
   }
 

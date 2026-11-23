@@ -523,8 +523,10 @@ export const quotationSchema = z.object({
   licensePlate: z.string().optional().default(""),
   vehicleType: z.string().optional().default(""),
   documents: z.array(quotationDocumentSchema).min(1),
+  sourceData: z.record(z.unknown()).optional(),
   date: z.string(),
-  status: z.literal("draft").default("draft"),
+  status: z.enum(["draft", "converted"]).default("draft"),
+  convertedJobCardId: z.string().optional().default(""),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 });

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { insertQuotationSchema } from "./schema";
 import { buildQuotationDocuments } from "./quotation";
 
 test("builds one draft quotation document for each assigned business", () => {
@@ -52,4 +53,21 @@ test("keeps complimentary wear-and-tear PPF visible without adding a charge", ()
   assert.equal(document.items[0].wearAndTearFree, true);
   assert.equal(document.totalAmount, 0);
   assert.equal(document.gstAmount, 0);
+});
+
+test("quotation records retain editable form data and can be marked converted", () => {
+  const update = insertQuotationSchema.partial().parse({
+    sourceData: {
+      services: [{ name: "Detailing", price: 1200, business: "AGNX" }],
+      ppfs: [{ ppfId: "film-id", rollId: "roll-id", rollUsed: 25 }],
+      discountBusiness: "AGNX",
+      businessAssignments: { "service-0": "AGNX" },
+    },
+    status: "converted",
+    convertedJobCardId: "job-card-id",
+  });
+
+  assert.equal(update.status, "converted");
+  assert.equal(update.convertedJobCardId, "job-card-id");
+  assert.equal((update.sourceData as any).ppfs[0].rollId, "roll-id");
 });

@@ -482,7 +482,9 @@ export function PrintableInvoice({
 }
 
 export function InvoicePdfPreviewPage() {
-  const encodedInvoice = new URLSearchParams(useSearch()).get("data");
+  const searchParams = new URLSearchParams(useSearch());
+  const encodedInvoice = searchParams.get("data");
+  const documentType = searchParams.get("type") === "quotation" ? "quotation" : "invoice";
   let invoice: Invoice | null = null;
 
   try {
@@ -507,7 +509,7 @@ export function InvoicePdfPreviewPage() {
         body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .print-invoice { width: 100%; box-sizing: border-box; }
       `}</style>
-      <PrintableInvoice invoice={invoice} elementId="invoice-pdf-preview" />
+      <PrintableInvoice invoice={invoice} documentType={documentType} elementId="invoice-pdf-preview" />
     </>
   );
 }

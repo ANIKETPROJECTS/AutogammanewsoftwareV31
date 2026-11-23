@@ -28,7 +28,7 @@ import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { ServiceMaster, PPFMaster, AccessoryMaster, JobCard, Inquiry, InsertInquiry, Ticket, Invoice, paintingDentingJobItemSchema, paintingDentingPanels } from "@shared/schema";
+import { ServiceMaster, PPFMaster, AccessoryMaster, JobCard, Inquiry, InsertInquiry, Ticket, Invoice, Quotation, paintingDentingJobItemSchema, paintingDentingPanels } from "@shared/schema";
 import { api } from "@shared/routes";
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -931,7 +931,9 @@ export default function AddJobPage() {
   const [location, setLocation] = useLocation();
   const isSelfKiosk = location === "/selfkiosk";
   const searchParams = new URLSearchParams(useSearch());
-  const [isQuotationMode, setIsQuotationMode] = useState(searchParams.get("quotation") === "1");
+  const [isQuotationMode, setIsQuotationMode] = useState(
+    searchParams.get("quotation") === "1" || Boolean(searchParams.get("quotationId")),
+  );
   const [kioskScreen, setKioskScreen] = useState<"home" | "checkin" | "inquiry" | "ticket" | "expenses">(
     isSelfKiosk && searchParams.get("mode") === "checkin" ? "checkin" : "home",
   );
@@ -951,6 +953,7 @@ export default function AddJobPage() {
   }, [isSelfKiosk, kioskScreen]);
 
   const jobId = searchParams.get("id");
+  const quotationId = searchParams.get("quotationId");
   const prefillPhone = searchParams.get("phone");
   const prefillName = searchParams.get("name");
   const prefillEmail = searchParams.get("email");
@@ -1194,6 +1197,16 @@ export default function AddJobPage() {
     refetchOnMount: true,
   });
 
+  const { data: quotationToEdit, isLoading: isLoadingQuotation, isError: hasQuotationLoadError } = useQuery<Quotation>({
+    queryKey: ["/api/quotations", quotationId],
+    queryFn: async () => {
+      const response = await fetch(`/api/quotations/${quotationId}`);
+      if (!response.ok) throw new Error("Failed to load quotation");
+      return response.json();
+    },
+    enabled: !!quotationId,
+  });
+
   // Force refetch whenever jobId changes and also on component mount
   useEffect(() => {
     if (jobId) {
@@ -1364,6 +1377,75 @@ export default function AddJobPage() {
       });
     }
   }, [jobToEdit, jobId, prefillPhone, form.reset]);
+
+  useEffect(() => {
+    if (!quotationId || !quotationToEdit) return;
+    if (!quotationToEdit.sourceData) {
+      toast({
+        title: "Quotation cannot be edited",
+        description: "This older quotation does not contain the original job-card details. Create a new quotation to edit or convert it safely.",
+        variant: "destructive",
+      });
+      setLocation("/quotations");
+      return;
+    }
+
+    const saved = quotationToEdit.sourceData as Record<string, any>;
+    const services = Array.isArray(saved.services) ? saved.services : [];
+    const ppfs = Array.isArray(saved.ppfs) ? saved.ppfs : [];
+    const accessories = Array.isArray(saved.accessories) ? saved.accessories : [];
+    const paintingDenting = Array.isArray(saved.paintingDenting) ? saved.paintingDenting : [];
+    const complimentaryItems = Array.isArray(saved.complimentaryItems) ? saved.complimentaryItems : [];
+
+    form.reset({
+      customerName: saved.customerName || quotationToEdit.customerName || "",
+      phoneNumber: saved.phoneNumber || quotationToEdit.phoneNumber || "",
+      emailAddress: saved.emailAddress || quotationToEdit.emailAddress || "",
+      referralSource: saved.referralSource || "",
+      referrerName: saved.referrerName || "",
+      referrerPhone: saved.referrerPhone || "",
+      make: saved.make || quotationToEdit.vehicleMake || "",
+      model: saved.model || quotationToEdit.vehicleModel || "",
+      year: saved.year || quotationToEdit.vehicleYear || "",
+      licensePlate: saved.licensePlate || quotationToEdit.licensePlate || "",
+      vehicleType: saved.vehicleType || quotationToEdit.vehicleType || "",
+      services,
+      ppfs,
+      accessories,
+      paintingDenting,
+      complimentaryItems,
+      laborCharge: Number(saved.laborCharge) || 0,
+      discount: Number(saved.discount) || 0,
+      gst: Number(saved.gst) || 0,
+      gstMode: saved.gstMode || "exclusive",
+      serviceNotes: saved.serviceNotes || "",
+      date: saved.date || quotationToEdit.date || new Date().toISOString().slice(0, 10),
+    } as JobCardFormValues);
+
+    const savedAssignments = saved.businessAssignments && typeof saved.businessAssignments === "object"
+      ? { ...saved.businessAssignments }
+      : {};
+    const addAssignments = (kind: string, items: any[]) => items.forEach((item, index) => {
+      savedAssignments[`${kind}-${index}`] ||= item.business || "Auto Gamma";
+    });
+    addAssignments("service", services);
+    addAssignments("ppf", ppfs);
+    addAssignments("accessory", accessories);
+    addAssignments("paintingDenting", paintingDenting);
+    addAssignments("complimentary", complimentaryItems);
+    setBusinessAssignments(savedAssignments);
+    setLaborBusiness(saved.laborBusiness || "Auto Gamma");
+    setDiscountBusiness(saved.discountBusiness || "Auto Gamma");
+    setDiscountType(saved.discountBusiness === "Split" ? "Split" : "Total");
+    setDiscountSplit(saved.discountSplit || {
+      autoGamma: Number(saved.autoGammaDiscount) || Number(saved.discount) || 0,
+      agnx: Number(saved.agnxDiscount) || 0,
+    });
+    setHasGst(Boolean(saved.hasGst || saved.customerGstNumber || quotationToEdit.customerGstNumber));
+    setGstNumber(saved.gstNumber || quotationToEdit.customerGstNumber || "");
+    setFreePpfWearAndTear(Boolean(saved.freePpfWearAndTear || ppfs.some((item: any) => item.wearAndTearFree)));
+    setHasPrefilled(true);
+  }, [quotationId, quotationToEdit, form.reset, setLocation, toast]);
 
   const { fields: serviceFields, append: appendService, remove: removeService } = useFieldArray({
     control: form.control,
@@ -1990,11 +2072,18 @@ export default function AddJobPage() {
       queryClient.invalidateQueries({ queryKey: [api.masters.accessories.list.path] });
       queryClient.invalidateQueries({ queryKey: [api.masters.ppf.list.path] });
       queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
+      if (quotationId) queryClient.invalidateQueries({ queryKey: ["/api/quotations"] });
       toast({
-        title: jobId ? "Job Card Updated" : "Job Card Created",
-        description: `Successfully ${jobId ? "updated" : "created"} the job card.`,
+        title: quotationId && !isQuotationMode
+          ? "Quotation converted"
+          : jobId
+            ? "Job Card Updated"
+            : "Job Card Created",
+        description: quotationId && !isQuotationMode
+          ? "The quotation is being converted through the normal job-card and invoice process."
+          : `Successfully ${jobId ? "updated" : "created"} the job card.`,
       });
-      if (!isSelfKiosk) {
+      if (!isSelfKiosk && !quotationId) {
         setLocation("/job-cards");
       }
     },
@@ -2009,14 +2098,16 @@ export default function AddJobPage() {
 
   const createQuotationMutation = useMutation({
     mutationFn: async (payload: any) => {
-      const response = await apiRequest("POST", "/api/quotations", payload);
+      const method = quotationId ? "PATCH" : "POST";
+      const path = quotationId ? `/api/quotations/${quotationId}` : "/api/quotations";
+      const response = await apiRequest(method, path, payload);
       return await response.json();
     },
     onSuccess: (quotation) => {
       queryClient.invalidateQueries({ queryKey: ["/api/quotations"] });
       toast({
-        title: "Quotation saved",
-        description: `${quotation.quotationNo} was saved as a draft. No job card, invoice, or stock change was created.`,
+        title: quotationId ? "Quotation updated" : "Quotation saved",
+        description: `${quotation.quotationNo} is saved as a draft. No job card, invoice, or stock change was created.`,
       });
       setLocation("/quotations");
     },
@@ -2154,9 +2245,9 @@ export default function AddJobPage() {
       if (!showBusinessDialog) {
         setPendingFormData(payload);
         const assignments: Record<string, string> = {};
-        data.services.forEach((_, i) => assignments[`service-${i}`] = "Auto Gamma");
-        data.ppfs.forEach((_, i) => assignments[`ppf-${i}`] = "Auto Gamma");
-        data.accessories.forEach((_, i) => assignments[`accessory-${i}`] = "Auto Gamma");
+        data.services.forEach((item, i) => assignments[`service-${i}`] = item.business || "Auto Gamma");
+        data.ppfs.forEach((item, i) => assignments[`ppf-${i}`] = item.business || "Auto Gamma");
+        data.accessories.forEach((item, i) => assignments[`accessory-${i}`] = item.business || "Auto Gamma");
         data.paintingDenting.forEach((item, i) => {
           assignments[`paintingDenting-${i}`] = item.business || "Auto Gamma";
         });
@@ -2375,6 +2466,15 @@ export default function AddJobPage() {
         licensePlate: formattedData.licensePlate,
         vehicleType: formattedData.vehicleType || "",
         documents,
+        sourceData: {
+          ...formattedData,
+          hasGst,
+          gstNumber,
+          freePpfWearAndTear,
+          discountBusiness,
+          discountSplit,
+          businessAssignments,
+        },
         date: formattedData.date || new Date().toISOString().slice(0, 10),
         status: "draft",
       });
@@ -2390,8 +2490,25 @@ export default function AddJobPage() {
     };
 
     createJobMutation.mutate(formattedData, {
-      onSuccess: (data) => {
+      onSuccess: async (data) => {
         generateInvoices(data.id || jobId);
+        if (quotationId) {
+          try {
+            await apiRequest("PATCH", `/api/quotations/${quotationId}`, {
+              status: "converted",
+              convertedJobCardId: data.id || "",
+            });
+            queryClient.invalidateQueries({ queryKey: ["/api/quotations"] });
+          } catch (error: any) {
+            toast({
+              title: "Job card created; quotation status not updated",
+              description: error?.message || "Check the Quotations page before retrying conversion.",
+              variant: "destructive",
+            });
+          }
+          setLocation("/job-cards");
+          return;
+        }
         setLocation(isSelfKiosk ? `/invoice/${data.id || jobId}?kiosk=1` : "/invoice");
       }
     });
@@ -2498,6 +2615,27 @@ export default function AddJobPage() {
     return <ExpensesPage onBack={() => setKioskScreen("home")} />;
   }
 
+  if (quotationId && isLoadingQuotation) {
+    return (
+      <Layout>
+        <div className="flex min-h-[50vh] items-center justify-center gap-3 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" /> Loading quotation details...
+        </div>
+      </Layout>
+    );
+  }
+
+  if (quotationId && (hasQuotationLoadError || !quotationToEdit)) {
+    return (
+      <Layout>
+        <div className="mx-auto max-w-xl py-16 text-center">
+          <p className="font-semibold text-red-600">Unable to load this quotation.</p>
+          <Button className="mt-4" variant="outline" onClick={() => setLocation("/quotations")}>Back to Quotations</Button>
+        </div>
+      </Layout>
+    );
+  }
+
   const kioskStepLabels = ["Customer & Vehicle", "Services & Products", "Billing"];
 
   const pageContent = (
@@ -2516,7 +2654,7 @@ export default function AddJobPage() {
               <Button
               variant="outline"
               size="icon"
-                onClick={() => setLocation(isQuotationMode ? "/quotations" : "/job-cards")}
+                onClick={() => setLocation(quotationId || isQuotationMode ? "/quotations" : "/job-cards")}
               className="mt-1 shrink-0"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -2528,6 +2666,10 @@ export default function AddJobPage() {
                 ? "Customer Self-Service Check-In"
                 : jobId
                   ? "Edit Job Card"
+                  : quotationId
+                    ? isQuotationMode
+                      ? "Edit Quotation Draft"
+                      : "Create Job Card from Quotation"
                   : isQuotationMode
                     ? "Create Quotation Draft"
                     : "Create New Job Card"}
@@ -2537,6 +2679,10 @@ export default function AddJobPage() {
                 ? "Enter your details first. Our service advisor will complete the service and billing."
                 : jobId
                   ? `Updating details for job card ${jobToEdit?.jobNo || ""}`
+                  : quotationId
+                    ? isQuotationMode
+                      ? `Update draft ${quotationToEdit?.quotationNo || ""} or switch off to create a job card.`
+                      : `Creating a job card from quotation ${quotationToEdit?.quotationNo || ""}.`
                   : isQuotationMode
                     ? "Prepare and save a quotation draft without creating a job card or invoice."
                     : "Fill in the details below to create a new service job card"}
@@ -2547,17 +2693,21 @@ export default function AddJobPage() {
         {!isSelfKiosk && !jobId && (
           <div className={`flex items-center justify-between gap-4 rounded-xl border p-4 transition-colors ${isQuotationMode ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
             <div>
-              <p className="font-semibold text-slate-900">Create as quotation draft</p>
+              <p className="font-semibold text-slate-900">
+                {quotationId ? "Keep this as a quotation draft" : "Create as quotation draft"}
+              </p>
               <p className="text-sm text-muted-foreground">
                 {isQuotationMode
-                  ? "Only a quotation draft will be saved. No job card, invoice, payment, or stock deduction will be created."
-                  : "Turn this on to prepare a quotation instead of creating a job card."}
+                  ? "Save changes to the quotation only. No job card, invoice, payment, or stock deduction will be created."
+                  : quotationId
+                    ? "Turn this off to create the actual job card and invoice from this quotation."
+                    : "Turn this on to prepare a quotation instead of creating a job card."}
               </p>
             </div>
             <Switch
               checked={isQuotationMode}
               onCheckedChange={setIsQuotationMode}
-              aria-label="Create as quotation draft"
+              aria-label={quotationId ? "Keep this as a quotation draft" : "Create as quotation draft"}
               data-testid="switch-quotation-mode"
             />
           </div>
@@ -4262,7 +4412,7 @@ export default function AddJobPage() {
               </div>
             ) : (
               <div className="flex justify-end gap-4 pt-4">
-                <Button type="button" variant="outline" onClick={() => setLocation(isQuotationMode ? "/quotations" : "/job-cards")} className="h-12 px-8">
+                <Button type="button" variant="outline" onClick={() => setLocation(quotationId || isQuotationMode ? "/quotations" : "/job-cards")} className="h-12 px-8">
                   Cancel
                 </Button>
                 <Button
@@ -4278,7 +4428,9 @@ export default function AddJobPage() {
                   {createJobMutation.isPending || createQuotationMutation.isPending
                     ? "Saving..."
                     : isQuotationMode
-                      ? "Continue to Quotation Details"
+                      ? quotationId ? "Continue to Save Changes" : "Continue to Quotation Details"
+                      : quotationId
+                        ? "Continue to Create Job Card"
                       : jobId
                         ? "Update Job Card"
                         : "Create Job Card"}
@@ -4358,12 +4510,16 @@ export default function AddJobPage() {
           <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="text-xl font-bold">
-                {isQuotationMode ? "Save Quotation Draft - Assign Business" : "Complete Service - Assign Business"}
+                {isQuotationMode
+                  ? quotationId ? "Update Quotation Draft - Assign Business" : "Save Quotation Draft - Assign Business"
+                  : quotationId ? "Create Job Card from Quotation" : "Complete Service - Assign Business"}
               </DialogTitle>
               <p className="text-sm text-muted-foreground mt-2">
                 {isQuotationMode
-                  ? "Choose the business for each item. The quotation draft may contain a separate page for each business; no invoice or job card will be generated."
-                  : "Select which business each service item belongs to. Separate invoices will be generated for each business."}
+                  ? "Choose the business for each item. Saving updates only the quotation draft."
+                  : quotationId
+                    ? "Confirm business assignments and payments. This creates a real job card and its invoices."
+                    : "Select which business each service item belongs to. Separate invoices will be generated for each business."}
               </p>
             </DialogHeader>
             
@@ -4814,8 +4970,8 @@ export default function AddJobPage() {
                   : createJobMutation.isPending
                     ? "Generating..."
                     : isQuotationMode
-                      ? "Save Quotation Draft"
-                      : "Complete & Generate Invoice"}
+                      ? quotationId ? "Save Quotation Changes" : "Save Quotation Draft"
+                      : quotationId ? "Create Job Card & Generate Invoice" : "Complete & Generate Invoice"}
               </Button>
             </DialogFooter>
           </DialogContent>

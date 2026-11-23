@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { FileText, Loader2, Printer, Search, Trash2, Eye, Plus } from "lucide-react";
+import { FileText, Loader2, Printer, Search, Trash2, Eye, Plus, Send, Pencil } from "lucide-react";
 import { Layout } from "@/components/layout/layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,6 +51,7 @@ export default function QuotationsPage() {
   const [search, setSearch] = useState("");
   const [selectedQuotation, setSelectedQuotation] = useState<Quotation | null>(null);
   const [quotationToDelete, setQuotationToDelete] = useState<Quotation | null>(null);
+  const [sendingQuotationId, setSendingQuotationId] = useState<string | null>(null);
   const { data: quotations = [], isLoading, isError } = useQuery<Quotation[]>({
     queryKey: ["/api/quotations"],
   });
@@ -67,6 +68,29 @@ export default function QuotationsPage() {
     onError: (error: Error) => {
       toast({ title: "Unable to delete quotation", description: error.message, variant: "destructive" });
     },
+  });
+
+  const sendWhatsAppMutation = useMutation({
+    mutationFn: async (quotation: Quotation) => {
+      if (!quotation.id) throw new Error("Quotation ID is missing.");
+      setSendingQuotationId(quotation.id);
+      const response = await apiRequest("POST", `/api/quotations/${quotation.id}/send-whatsapp`);
+      return { quotation, result: await response.json() };
+    },
+    onSuccess: ({ quotation, result }) => {
+      toast({
+        title: "Quotation request accepted",
+        description: `Meta accepted ${result.documentsSent} quotation document(s) for ${quotation.customerName}. Delivery confirmation is not available here.`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Unable to send quotation",
+        description: error.message || "Check the WhatsApp Business setup and approved quotation template.",
+        variant: "destructive",
+      });
+    },
+    onSettled: () => setSendingQuotationId(null),
   });
 
   const filteredQuotations = useMemo(() => {
@@ -145,7 +169,9 @@ export default function QuotationsPage() {
                       <tr key={quotation.id} className="border-b last:border-0 hover:bg-slate-50">
                         <td className="px-3 py-3">
                           <div className="font-semibold">{quotation.quotationNo}</div>
-                          <Badge className="mt-1 bg-amber-100 text-amber-800 hover:bg-amber-100">Draft</Badge>
+                          <Badge className={`mt-1 ${quotation.status === "converted" ? "bg-green-100 text-green-800 hover:bg-green-100" : "bg-amber-100 text-amber-800 hover:bg-amber-100"}`}>
+                            {quotation.status === "converted" ? "Converted" : "Draft"}
+                          </Badge>
                         </td>
                         <td className="px-3 py-3">
                           <div className="font-medium">{quotation.customerName}</div>
@@ -163,6 +189,28 @@ export default function QuotationsPage() {
                           <div className="flex justify-end gap-1">
                             <Button variant="ghost" size="icon" title="View quotation" onClick={() => setSelectedQuotation(quotation)}>
                               <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title={quotation.sourceData ? "Edit quotation or create job card" : "Original details unavailable for editing"}
+                              disabled={!quotation.sourceData || quotation.status === "converted"}
+                              onClick={() => setLocation(`/add-job?quotation=1&quotationId=${encodeURIComponent(quotation.id || "")}`)}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="text-green-600 hover:text-green-700 hover:bg-green-50"
+                              title="Send quotation via WhatsApp"
+                              disabled={Boolean(sendingQuotationId) || quotation.status === "converted"}
+                              data-testid={`button-send-quotation-whatsapp-${quotation.id}`}
+                              onClick={() => sendWhatsAppMutation.mutate(quotation)}
+                            >
+                              {sendingQuotationId === quotation.id
+                                ? <Loader2 className="h-4 w-4 animate-spin" />
+                                : <Send className="h-4 w-4" />}
                             </Button>
                             <Button
                               variant="ghost"
