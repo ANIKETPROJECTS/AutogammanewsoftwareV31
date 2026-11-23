@@ -5,3 +5,4 @@ server/public
 vite.config.ts.*
 *.tar.gz
 /backup of 132 invoices/
+/backup of split invoice payments/
