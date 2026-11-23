@@ -28,3 +28,17 @@ mtime_ms = 1791493293621
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:209d3bbc-c0e8-42a8-881c-e34525d6ff0c/c8828bbd-1157-43c5-9dc5-7c38fdedcb7b/fcca0c3b-0428-47d6-a368-c03f270c6765"
 storage_version_token = "1791493318365087"
 content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+[[outputs]]
+id = "-KPkXOhEVFTXmAMCARCdY"
+uri = "file://backup%20of%20132%20invoices/132-invoice-numbers.xlsx"
+type = "table"
+title = "List of 132 affected invoices"
+description = "Excel file with only the 132 unique invoice numbers, extracted from the saved pre-GST-fix backup."
+logical_id = "eb97d742-2326-4b40-a508-88b85dec5c2e"
+content_hash = "sha256:3992cd42f53b861281023e84a5062974ef8c1687441e604ab6fc96abd27eccac"
+size = 7032
+mtime_ms = 1795416783856
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:209d3bbc-c0e8-42a8-881c-e34525d6ff0c/eb97d742-2326-4b40-a508-88b85dec5c2e/44520da7-df84-4262-b435-7bdd44abb4ae"
+storage_version_token = "1795416816593798"
+content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
