@@ -498,6 +498,46 @@ export const invoiceSchema = z.object({
 
 export type Invoice = z.infer<typeof invoiceSchema>;
 
+export const quotationDocumentSchema = z.object({
+  business: z.enum(["Auto Gamma", "AGNX"]),
+  items: z.array(invoiceItemSchema),
+  subtotal: z.number(),
+  discount: z.number().default(0),
+  laborCharge: z.number().default(0),
+  gstPercentage: z.number().default(0),
+  gstMode: gstModeSchema,
+  gstAmount: z.number().default(0),
+  totalAmount: z.number(),
+});
+
+export const quotationSchema = z.object({
+  id: z.string().optional(),
+  quotationNo: z.string(),
+  customerName: z.string().min(1),
+  phoneNumber: z.string(),
+  emailAddress: z.string().optional().default(""),
+  customerGstNumber: z.string().optional().default(""),
+  vehicleMake: z.string().optional().default(""),
+  vehicleModel: z.string().optional().default(""),
+  vehicleYear: z.string().optional().default(""),
+  licensePlate: z.string().optional().default(""),
+  vehicleType: z.string().optional().default(""),
+  documents: z.array(quotationDocumentSchema).min(1),
+  date: z.string(),
+  status: z.literal("draft").default("draft"),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+
+export type QuotationDocument = z.infer<typeof quotationDocumentSchema>;
+export type Quotation = z.infer<typeof quotationSchema>;
+export const insertQuotationSchema = quotationSchema.omit({
+  id: true,
+  quotationNo: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 // Ticket Schemas
 export const ticketStatusSchema = z.enum(["IN_PROGRESS", "RESOLVED"]);
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;

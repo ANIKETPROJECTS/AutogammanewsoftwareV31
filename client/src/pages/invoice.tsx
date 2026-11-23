@@ -127,7 +127,17 @@ function getInvoiceRemaining(invoice: Invoice, additionalPaid = 0) {
   );
 }
 
-function InvoiceHeader({ business, invoiceNo, date }: { business: string; invoiceNo: string; date?: string | Date }) {
+function InvoiceHeader({
+  business,
+  invoiceNo,
+  date,
+  documentType = "invoice",
+}: {
+  business: string;
+  invoiceNo: string;
+  date?: string | Date;
+  documentType?: "invoice" | "quotation";
+}) {
   const businessInfo = BUSINESS_INFO[business];
   
   return (
@@ -155,9 +165,11 @@ function InvoiceHeader({ business, invoiceNo, date }: { business: string; invoic
         </div>
       </div>
       
-      {/* Right Side: Invoice Details */}
+      {/* Right Side: Invoice or quotation details */}
       <div className="text-right space-y-2">
-        <p className="text-xs font-bold text-red-600 uppercase tracking-widest">Invoice Details</p>
+        <p className="text-xs font-bold text-red-600 uppercase tracking-widest">
+          {documentType === "quotation" ? "Quotation Details" : "Invoice Details"}
+        </p>
         <p className="text-2xl font-bold text-slate-900">#{invoiceNo}</p>
         <p className="text-slate-600">{format(new Date(date || new Date()), "dd MMM yyyy")}</p>
         {business === "Auto Gamma" && (
@@ -241,7 +253,15 @@ function InvoiceItemDetails({ item }: { item: InvoiceItem }) {
   );
 }
 
-export function PrintableInvoice({ invoice, elementId = "printable-invoice" }: { invoice: Invoice; elementId?: string }) {
+export function PrintableInvoice({
+  invoice,
+  elementId = "printable-invoice",
+  documentType = "invoice",
+}: {
+  invoice: Invoice;
+  elementId?: string;
+  documentType?: "invoice" | "quotation";
+}) {
   const businessInfo = BUSINESS_INFO[invoice.business];
   const gstPercentage = invoice.gstPercentage ?? 0;
   const halfGst = gstPercentage / 2;
@@ -260,6 +280,7 @@ export function PrintableInvoice({ invoice, elementId = "printable-invoice" }: {
         business={invoice.business} 
         invoiceNo={invoice.invoiceNo} 
         date={invoice.date} 
+        documentType={documentType}
       />
 
 
@@ -273,7 +294,7 @@ export function PrintableInvoice({ invoice, elementId = "printable-invoice" }: {
           {invoice.business === "Auto Gamma" && (invoice as any).customerGstNumber && (
             <p className="text-slate-600 text-sm"><span className="font-semibold">GST:</span> {(invoice as any).customerGstNumber}</p>
           )}
-          {(
+          {documentType === "invoice" && (
             <div className="mt-4 pt-4 border-t border-slate-200">
               <p className={`text-xs font-bold uppercase tracking-widest ${invoiceTotalAmount > 0 && invoicePaidAmount <= 0 ? "text-red-600" : "text-green-600"}`}>Payment Status</p>
               <div className="space-y-3 mt-2">
@@ -446,11 +467,14 @@ export function PrintableInvoice({ invoice, elementId = "printable-invoice" }: {
       {/* Footer Note */}
       <div className="mt-8 pt-4 border-t border-slate-200">
         <p className="text-xs text-slate-500 italic">
-          Please Note: Please be advised that the booking amount mentioned in this invoice is non-refundable. 
-          This amount secures your reservation and cannot be returned in case of cancellation or modification.
+          {documentType === "quotation"
+            ? "This is a quotation draft for the listed services and prices. It is not an invoice or a job card."
+            : "Please Note: Please be advised that the booking amount mentioned in this invoice is non-refundable. This amount secures your reservation and cannot be returned in case of cancellation or modification."}
         </p>
         <div className="mt-6 text-center">
-          <p className="text-lg font-bold text-slate-700">Thank You For Your Business</p>
+          <p className="text-lg font-bold text-slate-700">
+            {documentType === "quotation" ? "Quotation — Draft Only" : "Thank You For Your Business"}
+          </p>
         </div>
       </div>
     </div>

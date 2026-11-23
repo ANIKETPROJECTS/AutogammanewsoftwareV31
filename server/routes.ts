@@ -16,6 +16,7 @@ import {
   insertTicketSchema,
   insertWhatsAppInquirySchema,
   paymentEntrySchema,
+  insertQuotationSchema,
   whatsappInquirySchema,
   purchaseItemSchema,
 } from "@shared/schema";
@@ -1928,6 +1929,48 @@ app.use((req, res, next) => {
     const job = await storage.getJobCard(req.params.id);
     if (!job) return res.status(404).json({ message: "Job card not found" });
     res.json(job);
+  });
+
+  app.get("/api/quotations", async (req, res) => {
+    if (!(req.session as any).userId) return res.status(401).send("Unauthorized");
+    res.json(await storage.getQuotations());
+  });
+
+  app.get("/api/quotations/:id", async (req, res) => {
+    if (!(req.session as any).userId) return res.status(401).send("Unauthorized");
+    const quotation = await storage.getQuotation(req.params.id);
+    if (!quotation) return res.status(404).json({ message: "Quotation not found" });
+    res.json(quotation);
+  });
+
+  app.post("/api/quotations", async (req, res) => {
+    if (!(req.session as any).userId) return res.status(401).send("Unauthorized");
+    try {
+      const validated = insertQuotationSchema.parse(req.body);
+      const quotation = await storage.createQuotation(validated);
+      res.status(201).json(quotation);
+    } catch (error: any) {
+      res.status(400).json({ message: error?.message || "Invalid quotation" });
+    }
+  });
+
+  app.patch("/api/quotations/:id", async (req, res) => {
+    if (!(req.session as any).userId) return res.status(401).send("Unauthorized");
+    try {
+      const validated = insertQuotationSchema.partial().parse(req.body);
+      const quotation = await storage.updateQuotation(req.params.id, validated);
+      if (!quotation) return res.status(404).json({ message: "Quotation not found" });
+      res.json(quotation);
+    } catch (error: any) {
+      res.status(400).json({ message: error?.message || "Invalid quotation" });
+    }
+  });
+
+  app.delete("/api/quotations/:id", async (req, res) => {
+    if (!(req.session as any).userId) return res.status(401).send("Unauthorized");
+    const deleted = await storage.deleteQuotation(req.params.id);
+    if (!deleted) return res.status(404).json({ message: "Quotation not found" });
+    res.json({ message: "Quotation deleted" });
   });
 
   app.post("/api/invoices", async (req, res) => {

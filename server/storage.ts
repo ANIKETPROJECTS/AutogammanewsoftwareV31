@@ -23,6 +23,7 @@ import {
   Inquiry,
   InsertInquiry,
   Invoice,
+  Quotation,
   Vendor,
   InsertVendor,
   VendorPurchase,
@@ -676,6 +677,48 @@ const invoiceMongoSchema = new mongoose.Schema({
 
 export const InvoiceModel = mongoose.model("Invoice", invoiceMongoSchema);
 
+const quotationMongoSchema = new mongoose.Schema({
+  quotationNo: { type: String, required: true, unique: true },
+  customerName: { type: String, required: true },
+  phoneNumber: { type: String, required: true },
+  emailAddress: { type: String, default: "" },
+  customerGstNumber: { type: String, default: "" },
+  vehicleMake: { type: String, default: "" },
+  vehicleModel: { type: String, default: "" },
+  vehicleYear: { type: String, default: "" },
+  licensePlate: { type: String, default: "" },
+  vehicleType: { type: String, default: "" },
+  documents: [{
+    business: { type: String, enum: ["Auto Gamma", "AGNX"], required: true },
+    items: [{
+      name: String,
+      price: Number,
+      quantity: { type: Number, default: 1 },
+      type: { type: String, enum: ["Service", "PPF", "Accessory", "Labor", "Complimentary"] },
+      wearAndTearFree: { type: Boolean, default: false },
+      category: String,
+      warranty: String,
+      vehicleType: String,
+      rollUsed: Number,
+      technician: String,
+      hsnCode: { type: String, default: "" },
+    }],
+    subtotal: { type: Number, required: true },
+    discount: { type: Number, default: 0 },
+    laborCharge: { type: Number, default: 0 },
+    gstPercentage: { type: Number, default: 0 },
+    gstMode: { type: String, enum: ["exclusive", "inclusive"], default: "exclusive" },
+    gstAmount: { type: Number, default: 0 },
+    totalAmount: { type: Number, required: true },
+  }],
+  date: { type: String, required: true },
+  status: { type: String, enum: ["draft"], default: "draft" },
+  createdAt: { type: String, required: true },
+  updatedAt: { type: String, required: true },
+});
+
+export const QuotationModel = mongoose.model("Quotation", quotationMongoSchema);
+
 const ticketMongoSchema = new mongoose.Schema({
   customerId: { type: String, default: "" },
   customerName: { type: String, required: true },
@@ -782,6 +825,11 @@ export interface IStorage {
   createInvoice(invoice: any): Promise<Invoice>;
   updateInvoice(id: string, invoice: Partial<Invoice>): Promise<Invoice | undefined>;
   deleteInvoice(id: string): Promise<boolean>;
+  getQuotations(): Promise<Quotation[]>;
+  getQuotation(id: string): Promise<Quotation | undefined>;
+  createQuotation(quotation: any): Promise<Quotation>;
+  updateQuotation(id: string, quotation: Partial<Quotation>): Promise<Quotation | undefined>;
+  deleteQuotation(id: string): Promise<boolean>;
   getCustomers(): Promise<any[]>;
 
   getAccessories(): Promise<AccessoryMaster[]>;
@@ -3446,6 +3494,77 @@ export class MongoStorage implements IStorage {
       console.error("[STORAGE DELETE INVOICE ERROR]", error);
       throw error;
     }
+  }
+
+  async getQuotations(): Promise<Quotation[]> {
+    const quotations = await QuotationModel.find().sort({ createdAt: -1, _id: -1 }).lean();
+    return quotations.map((quotation: any) => ({
+      ...quotation,
+      id: quotation._id.toString(),
+      status: "draft" as const,
+      documents: quotation.documents || [],
+    })) as Quotation[];
+  }
+
+  async getQuotation(id: string): Promise<Quotation | undefined> {
+    const quotation = await QuotationModel.findById(id).lean();
+    if (!quotation) return undefined;
+    return {
+      ...quotation,
+      id: quotation._id.toString(),
+      status: "draft",
+      documents: quotation.documents || [],
+    } as Quotation;
+  }
+
+  async createQuotation(quotation: any): Promise<Quotation> {
+    const now = new Date().toISOString();
+    const date = String(quotation.date || now.slice(0, 10));
+    const monthPrefix = `QT-${date.slice(0, 7).replace("-", "-")}`;
+    const latest = await QuotationModel.findOne({
+      quotationNo: new RegExp(`^${monthPrefix}-\\d+$`),
+    }).sort({ quotationNo: -1 }).lean() as any;
+    const latestSequence = Number(String(latest?.quotationNo || "").split("-").at(-1)) || 0;
+    const quotationNo = `${monthPrefix}-${String(latestSequence + 1).padStart(3, "0")}`;
+    const created = await new QuotationModel({
+      ...quotation,
+      quotationNo,
+      date,
+      status: "draft",
+      createdAt: now,
+      updatedAt: now,
+    }).save();
+    const object = created.toObject();
+    return {
+      ...object,
+      id: created._id.toString(),
+      documents: (created as any).documents || [],
+      status: "draft",
+    } as Quotation;
+  }
+
+  async updateQuotation(id: string, quotation: Partial<Quotation>): Promise<Quotation | undefined> {
+    const updates = { ...quotation };
+    delete updates.id;
+    delete updates.quotationNo;
+    delete updates.createdAt;
+    const updated = await QuotationModel.findByIdAndUpdate(
+      id,
+      { ...updates, status: "draft", updatedAt: new Date().toISOString() },
+      { new: true, runValidators: true },
+    ).lean() as any;
+    if (!updated) return undefined;
+    return {
+      ...updated,
+      id: updated._id.toString(),
+      documents: updated.documents || [],
+      status: "draft",
+    } as Quotation;
+  }
+
+  async deleteQuotation(id: string): Promise<boolean> {
+    const deleted = await QuotationModel.findByIdAndDelete(id);
+    return Boolean(deleted);
   }
 
   // Vendor Management

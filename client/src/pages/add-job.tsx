@@ -51,12 +51,14 @@ import {
 } from "lucide-react";
 import { HsnCombobox } from "@/components/ui/hsn-combobox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
 import { TicketPagination } from "@/components/tickets/ticket-pagination";
 import { filterTickets, paginateTickets, TICKETS_PER_PAGE, type TicketStatusFilter } from "@shared/ticket-list";
 import { filterInquiries, paginateInquiries } from "@shared/inquiry-list";
 import { InquiryDateRangeFilter } from "@/components/ui/inquiry-date-range-filter";
 import { PrintableInvoice } from "@/pages/invoice";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
+import { buildQuotationDocuments } from "@shared/quotation";
 
 function getPpfRollId(roll: any): string {
   const rawId = roll?._id ?? roll?.id ?? roll?.rollId;
@@ -929,6 +931,7 @@ export default function AddJobPage() {
   const [location, setLocation] = useLocation();
   const isSelfKiosk = location === "/selfkiosk";
   const searchParams = new URLSearchParams(useSearch());
+  const [isQuotationMode, setIsQuotationMode] = useState(searchParams.get("quotation") === "1");
   const [kioskScreen, setKioskScreen] = useState<"home" | "checkin" | "inquiry" | "ticket" | "expenses">(
     isSelfKiosk && searchParams.get("mode") === "checkin" ? "checkin" : "home",
   );
@@ -2004,6 +2007,28 @@ export default function AddJobPage() {
     }
   });
 
+  const createQuotationMutation = useMutation({
+    mutationFn: async (payload: any) => {
+      const response = await apiRequest("POST", "/api/quotations", payload);
+      return await response.json();
+    },
+    onSuccess: (quotation) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotations"] });
+      toast({
+        title: "Quotation saved",
+        description: `${quotation.quotationNo} was saved as a draft. No job card, invoice, or stock change was created.`,
+      });
+      setLocation("/quotations");
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Unable to save quotation",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
   const onSubmit = async (data: JobCardFormValues) => {
     try {
       console.log("Form submitted with data:", data);
@@ -2140,7 +2165,7 @@ export default function AddJobPage() {
         });
         setBusinessAssignments(assignments);
         setShowBusinessDialog(true);
-      } else {
+      } else if (!isQuotationMode) {
         await createJobMutation.mutateAsync(payload);
       }
     } catch (error) {
@@ -2169,7 +2194,7 @@ export default function AddJobPage() {
     });
     (pendingFormData.complimentaryItems || []).forEach((_: any, i: number) => activeBizSetValidate.add(businessAssignments[`complimentary-${i}`] || "Auto Gamma"));
 
-    if (activeBizSetValidate.size > 1) {
+    if (!isQuotationMode && activeBizSetValidate.size > 1) {
       const bizTotalsValidate: Record<string, number> = {};
       (pendingFormData.services || []).forEach((s: any, i: number) => {
         const biz = businessAssignments[`service-${i}`] || "Auto Gamma";
@@ -2329,6 +2354,34 @@ export default function AddJobPage() {
       gst: Number(pendingFormData.gst),
     };
 
+    if (isQuotationMode) {
+      const documents = buildQuotationDocuments(formattedData, businessAssignments);
+      if (documents.length === 0) {
+        toast({
+          title: "Quotation has no items",
+          description: "Add at least one service, product, or labor charge before saving a quotation.",
+          variant: "destructive",
+        });
+        return;
+      }
+      createQuotationMutation.mutate({
+        customerName: formattedData.customerName,
+        phoneNumber: formattedData.phoneNumber,
+        emailAddress: formattedData.emailAddress || "",
+        customerGstNumber: hasGst ? gstNumber : "",
+        vehicleMake: formattedData.make,
+        vehicleModel: formattedData.model,
+        vehicleYear: formattedData.year || "",
+        licensePlate: formattedData.licensePlate,
+        vehicleType: formattedData.vehicleType || "",
+        documents,
+        date: formattedData.date || new Date().toISOString().slice(0, 10),
+        status: "draft",
+      });
+      setShowBusinessDialog(false);
+      return;
+    }
+
     // Fix: Pass the split discounts to invoice generation
     const generateInvoices = async (jobId: string) => {
       // Logic for creating invoices is now handled on the server within storage.createJobCard/updateJobCard
@@ -2460,10 +2513,10 @@ export default function AddJobPage() {
               <ChevronLeft className="h-4 w-4" />
             </Button>
           ) : (
-            <Button
+              <Button
               variant="outline"
               size="icon"
-              onClick={() => setLocation("/job-cards")}
+                onClick={() => setLocation(isQuotationMode ? "/quotations" : "/job-cards")}
               className="mt-1 shrink-0"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -2471,17 +2524,44 @@ export default function AddJobPage() {
           )}
           <div className="min-w-0">
             <h1 className="text-xl font-bold leading-tight text-foreground sm:text-2xl">
-              {isSelfKiosk ? "Customer Self-Service Check-In" : jobId ? "Edit Job Card" : "Create New Job Card"}
+              {isSelfKiosk
+                ? "Customer Self-Service Check-In"
+                : jobId
+                  ? "Edit Job Card"
+                  : isQuotationMode
+                    ? "Create Quotation Draft"
+                    : "Create New Job Card"}
             </h1>
             <p className="mt-1 text-xs leading-4 text-muted-foreground sm:text-sm sm:leading-5">
               {isSelfKiosk
                 ? "Enter your details first. Our service advisor will complete the service and billing."
                 : jobId
                   ? `Updating details for job card ${jobToEdit?.jobNo || ""}`
-                  : "Fill in the details below to create a new service job card"}
+                  : isQuotationMode
+                    ? "Prepare and save a quotation draft without creating a job card or invoice."
+                    : "Fill in the details below to create a new service job card"}
             </p>
           </div>
         </div>
+
+        {!isSelfKiosk && !jobId && (
+          <div className={`flex items-center justify-between gap-4 rounded-xl border p-4 transition-colors ${isQuotationMode ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
+            <div>
+              <p className="font-semibold text-slate-900">Create as quotation draft</p>
+              <p className="text-sm text-muted-foreground">
+                {isQuotationMode
+                  ? "Only a quotation draft will be saved. No job card, invoice, payment, or stock deduction will be created."
+                  : "Turn this on to prepare a quotation instead of creating a job card."}
+              </p>
+            </div>
+            <Switch
+              checked={isQuotationMode}
+              onCheckedChange={setIsQuotationMode}
+              aria-label="Create as quotation draft"
+              data-testid="switch-quotation-mode"
+            />
+          </div>
+        )}
 
         {isSelfKiosk && (
           <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-red-100 bg-white p-1.5 shadow-sm sm:gap-2 sm:p-2">
@@ -4182,20 +4262,26 @@ export default function AddJobPage() {
               </div>
             ) : (
               <div className="flex justify-end gap-4 pt-4">
-                <Button type="button" variant="outline" onClick={() => setLocation("/job-cards")} className="h-12 px-8">
+                <Button type="button" variant="outline" onClick={() => setLocation(isQuotationMode ? "/quotations" : "/job-cards")} className="h-12 px-8">
                   Cancel
                 </Button>
                 <Button
                   type="button"
                   className="h-12 px-8 bg-red-600 hover:bg-red-700 font-bold"
-                  disabled={createJobMutation.isPending}
+                  disabled={createJobMutation.isPending || createQuotationMutation.isPending}
                   onClick={async () => {
                     console.log("Update button clicked manually");
                     const data = form.getValues();
                     await onSubmit(data);
                   }}
                 >
-                  {createJobMutation.isPending ? "Saving..." : (jobId ? "Update Job Card" : "Create Job Card")}
+                  {createJobMutation.isPending || createQuotationMutation.isPending
+                    ? "Saving..."
+                    : isQuotationMode
+                      ? "Continue to Quotation Details"
+                      : jobId
+                        ? "Update Job Card"
+                        : "Create Job Card"}
                 </Button>
               </div>
             )}
@@ -4271,9 +4357,13 @@ export default function AddJobPage() {
         <Dialog open={showBusinessDialog} onOpenChange={setShowBusinessDialog}>
           <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="text-xl font-bold">Complete Service - Assign Business</DialogTitle>
+              <DialogTitle className="text-xl font-bold">
+                {isQuotationMode ? "Save Quotation Draft - Assign Business" : "Complete Service - Assign Business"}
+              </DialogTitle>
               <p className="text-sm text-muted-foreground mt-2">
-                Select which business each service item belongs to. Separate invoices will be generated for each business.
+                {isQuotationMode
+                  ? "Choose the business for each item. The quotation draft may contain a separate page for each business; no invoice or job card will be generated."
+                  : "Select which business each service item belongs to. Separate invoices will be generated for each business."}
               </p>
             </DialogHeader>
             
@@ -4504,6 +4594,14 @@ export default function AddJobPage() {
                   if ((pendingFormData?.laborCharge || 0) > 0 && laborBusiness) activeBizSet.add(laborBusiness);
                   const isMultiBiz = activeBizSet.size > 1;
 
+                  if (isQuotationMode) {
+                    return (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                        This is quotation-only mode. No payment will be recorded, and saving will not create a job card, invoice, or stock deduction.
+                      </div>
+                    );
+                  }
+
                   if (isMultiBiz) {
                     // Compute per-business subtotals
                     const bizTotals: Record<string, number> = {};
@@ -4709,9 +4807,15 @@ export default function AddJobPage() {
               <Button 
                 className="bg-red-600 hover:bg-red-700 text-white" 
                 onClick={handleCompleteWithBusiness}
-                disabled={createJobMutation.isPending}
+                disabled={createJobMutation.isPending || createQuotationMutation.isPending}
               >
-                {createJobMutation.isPending ? "Generating..." : "Complete & Generate Invoice"}
+                {createQuotationMutation.isPending
+                  ? "Saving Draft..."
+                  : createJobMutation.isPending
+                    ? "Generating..."
+                    : isQuotationMode
+                      ? "Save Quotation Draft"
+                      : "Complete & Generate Invoice"}
               </Button>
             </DialogFooter>
           </DialogContent>

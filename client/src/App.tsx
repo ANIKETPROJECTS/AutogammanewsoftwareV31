@@ -13,6 +13,7 @@ import TechniciansPage from "@/pages/technicians";
 import SettingsPage from "@/pages/settings";
 import InquiryPage from "@/pages/inquiry";
 import InvoicePage, { InvoicePdfPreviewPage } from "@/pages/invoice";
+import QuotationsPage from "@/pages/quotations";
 import CustomersPage from "@/pages/customers";
 import CustomerDetailPage from "@/pages/customer-detail";
 import TicketsPage from "@/pages/tickets";
@@ -126,6 +127,7 @@ function Router() {
       <Route path="/customers/:phone"><ProtectedRoute component={CustomerDetailPage} /></Route>
       <Route path="/invoice"><ProtectedRoute component={InvoicePage} /></Route>
       <Route path="/invoice/:phone"><ProtectedRoute component={InvoicePage} /></Route>
+      <Route path="/quotations"><ProtectedRoute component={QuotationsPage} /></Route>
       <Route path="/technicians"><ProtectedRoute component={TechniciansPage} /></Route>
       <Route path="/appointments"><ProtectedRoute component={AppointmentsPage} /></Route>
       <Route path="/tickets"><ProtectedRoute component={TicketsPage} /></Route>
