@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { api } from "@shared/routes";
 import { Appointment, InsertAppointment, AppointmentStatus } from "@shared/schema";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -53,10 +54,11 @@ import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 
 export default function AppointmentsPage() {
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("SCHEDULED");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [priorityFilter, setPriorityFilter] = useState<string>("ALL");
-  const [sortOrder, setSortOrder] = useState<"OLDEST" | "NEWEST">("OLDEST");
+  const [sortOrder, setSortOrder] = useState<"OLDEST" | "NEWEST">("NEWEST");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
   const [appointmentToDelete, setAppointmentToDelete] = useState<Appointment | null>(null);
@@ -156,6 +158,15 @@ export default function AppointmentsPage() {
     setIsFormOpen(true);
   };
 
+  const createJobCardFromAppointment = (appointment: Appointment) => {
+    const params = new URLSearchParams({
+      name: appointment.customerName,
+      phone: appointment.phone,
+      fromAppointment: "1",
+    });
+    setLocation(`/add-job?${params.toString()}`);
+  };
+
   const getPriorityBadge = (priority: string) => {
     switch (priority) {
       case "HIGH":
@@ -238,7 +249,7 @@ export default function AppointmentsPage() {
             <label className="text-sm font-medium">Sort by Date</label>
             <Select value={sortOrder} onValueChange={(v: any) => setSortOrder(v)}>
               <SelectTrigger>
-                <SelectValue placeholder="Oldest First" />
+                <SelectValue placeholder="Newest First" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="OLDEST">Oldest First</SelectItem>
@@ -513,6 +524,19 @@ export default function AppointmentsPage() {
                     <TableCell>{getStatusBadge(a.status, a.cancelReason)}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
+                        {a.status === "DONE" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1 whitespace-nowrap border-green-300 text-green-700 hover:bg-green-50"
+                            aria-label={`Create job card for ${a.customerName}`}
+                            onClick={() => createJobCardFromAppointment(a)}
+                          >
+                            <Plus className="h-4 w-4" />
+                            Create Job Card
+                          </Button>
+                        )}
                         {a.status === "SCHEDULED" && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
