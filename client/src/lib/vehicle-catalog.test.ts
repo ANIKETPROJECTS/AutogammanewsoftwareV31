@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getVehicleModels, searchVehicleOptions, VEHICLE_MAKES } from "./vehicle-catalog";
+import {
+  getVehicleMakeOptions,
+  getVehicleModelOptions,
+  getVehicleModels,
+  searchVehicleOptions,
+  VEHICLE_MAKES,
+} from "./vehicle-catalog";
 
 test("vehicle catalog provides broad makes and filters models by make", () => {
   assert.ok(VEHICLE_MAKES.length >= 40);
@@ -17,4 +23,15 @@ test("vehicle search returns at most eight matches and prioritizes prefix matche
   assert.equal(results.length, 8);
   assert.equal(results[0], "Camry");
   assert.ok(results.every((name) => name.toLowerCase().includes("c")));
+});
+
+test("saved vehicle records add custom makes and models to future suggestions", () => {
+  const saved = [
+    { make: "Example Motors", model: "Roadster X" },
+    { make: "Toyota", model: "Custom Edition" },
+  ];
+  assert.ok(getVehicleMakeOptions(saved).includes("Example Motors"));
+  assert.deepEqual(getVehicleModelOptions("example motors", saved), ["Roadster X"]);
+  assert.ok(getVehicleModelOptions("Toyota", saved).includes("Custom Edition"));
+  assert.ok(getVehicleModelOptions("Toyota", saved).includes("Camry"));
 });

@@ -54,11 +54,35 @@ const VEHICLE_MODELS: Record<string, string[]> = {
 export const VEHICLE_MAKES = Object.keys(VEHICLE_MODELS).sort((a, b) => a.localeCompare(b));
 export const VEHICLE_SUGGESTION_LIMIT = 8;
 
+export interface SavedVehicleEntry {
+  make?: string | null;
+  model?: string | null;
+}
+
+const uniqueSorted = (values: string[]) =>
+  Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b));
+
 export function getVehicleModels(make: string): string[] {
   const matchingMake = VEHICLE_MAKES.find(
     (knownMake) => knownMake.toLocaleLowerCase() === String(make || "").trim().toLocaleLowerCase(),
   );
   return matchingMake ? [...VEHICLE_MODELS[matchingMake]].sort((a, b) => a.localeCompare(b)) : [];
+}
+
+export function getVehicleMakeOptions(savedVehicles: SavedVehicleEntry[] = []): string[] {
+  return uniqueSorted([...VEHICLE_MAKES, ...savedVehicles.map((vehicle) => String(vehicle.make || ""))]);
+}
+
+export function getVehicleModelOptions(
+  make: string,
+  savedVehicles: SavedVehicleEntry[] = [],
+): string[] {
+  const normalizedMake = make.trim().toLocaleLowerCase();
+  const savedModels = savedVehicles
+    .filter((vehicle) => String(vehicle.make || "").trim().toLocaleLowerCase() === normalizedMake)
+    .map((vehicle) => String(vehicle.model || ""));
+  return uniqueSorted([...getVehicleModels(make), ...savedModels]);
 }
 
 export function searchVehicleOptions(

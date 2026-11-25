@@ -31,7 +31,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ServiceMaster, PPFMaster, AccessoryMaster, JobCard, Inquiry, InsertInquiry, Ticket, Invoice, Quotation, paintingDentingJobItemSchema, paintingDentingPanels } from "@shared/schema";
 import { api } from "@shared/routes";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { 
   ChevronLeft, 
@@ -60,7 +60,7 @@ import { InquiryDateRangeFilter } from "@/components/ui/inquiry-date-range-filte
 import { PrintableInvoice } from "@/pages/invoice";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
 import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
-import { getVehicleModels, VEHICLE_MAKES } from "@/lib/vehicle-catalog";
+import { getVehicleMakeOptions, getVehicleModelOptions } from "@/lib/vehicle-catalog";
 
 function getPpfRollId(roll: any): string {
   const rawId = roll?._id ?? roll?.id ?? roll?.rollId;
@@ -960,6 +960,10 @@ export default function AddJobPage() {
   const { data: jobCards = [], isFetched: isJobCardsFetched } = useQuery<JobCard[]>({
     queryKey: ["/api/job-cards"],
   });
+  const { data: savedQuotations = [] } = useQuery<Quotation[]>({
+    queryKey: ["/api/quotations"],
+    enabled: !isSelfKiosk || isQuotationMode,
+  });
 
   const {
     data: kioskInvoices = [],
@@ -1474,7 +1478,24 @@ export default function AddJobPage() {
   );
   const selectedComplimentaryItems = form.watch("complimentaryItems") || [];
   const vehicleMakeValue = form.watch("make") || "";
-  const vehicleModelOptions = getVehicleModels(vehicleMakeValue);
+  const savedVehiclePairs = useMemo(() => [
+    ...jobCards.map((job) => ({ make: job.make, model: job.model })),
+    ...savedQuotations.map((quotation) => ({
+      make: quotation.vehicleMake,
+      model: quotation.vehicleModel,
+    })),
+  ].map((vehicle) => ({
+    make: String(vehicle.make || "").trim(),
+    model: String(vehicle.model || "").trim(),
+  })).filter((vehicle) => vehicle.make || vehicle.model), [jobCards, savedQuotations]);
+  const vehicleMakeOptions = useMemo(
+    () => getVehicleMakeOptions(savedVehiclePairs),
+    [savedVehiclePairs],
+  );
+  const vehicleModelOptions = useMemo(
+    () => getVehicleModelOptions(vehicleMakeValue, savedVehiclePairs),
+    [savedVehiclePairs, vehicleMakeValue],
+  );
   const selectedPpfsForForm = form.watch("ppfs") || [];
   const hasUnassignedLegacyPpfRolls = selectedPpfsForForm.some(
     (ppf: any) => Boolean(ppf.legacyRollSelectionRequired),
@@ -3217,7 +3238,7 @@ export default function AddJobPage() {
                         <FormControl>
                           <VehicleNamePicker
                             value={field.value || ""}
-                            options={VEHICLE_MAKES}
+                            options={vehicleMakeOptions}
                             placeholder="Search or type vehicle make"
                             ariaLabel="Vehicle make"
                             data-testid="input-vehicle-make"
