@@ -35,3 +35,20 @@ test("saved vehicle records add custom makes and models to future suggestions", 
   assert.ok(getVehicleModelOptions("Toyota", saved).includes("Custom Edition"));
   assert.ok(getVehicleModelOptions("Toyota", saved).includes("Camry"));
 });
+
+test("case-only variations collapse to one suggestion and keep catalog spelling", () => {
+  const makes = getVehicleMakeOptions([
+    { make: "TATA", model: "PUNCH" },
+    { make: "tata", model: "punch" },
+  ]);
+  const tataMakes = makes.filter((make) => make.toLowerCase() === "tata");
+  assert.deepEqual(tataMakes, ["Tata"]);
+
+  const punchModels = getVehicleModelOptions("TATA", [
+    { make: "TATA", model: "PUNCH" },
+    { make: "tata", model: "punch" },
+  ]).filter((model) => model.toLowerCase() === "punch");
+  assert.deepEqual(punchModels, ["Punch"]);
+
+  assert.deepEqual(searchVehicleOptions(["Tata", "TATA", "tata"], "tat"), ["Tata"]);
+});

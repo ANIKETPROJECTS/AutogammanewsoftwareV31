@@ -39,7 +39,7 @@ const VEHICLE_MODELS: Record<string, string[]> = {
   "Rolls-Royce": ["Cullinan", "Dawn", "Ghost", "Phantom", "Spectre", "Wraith"],
   Skoda: ["Fabia", "Karoq", "Kodiaq", "Kylaq", "Laura", "Octavia", "Rapid", "Slavia", "Superb", "Yeti", "Kushaq"],
   SsangYong: ["Rexton", "Rodius", "Tivoli"],
-  Tata: ["Altroz", "Aria", "Bolt", "Curvv", "Harrier", "Hexa", "Indica", "Indigo", "Nexon", "Nano", "Safari", "Sierra", "Sumo", "Tiago", "Tigor", "Zest"],
+  Tata: ["Altroz", "Aria", "Bolt", "Curvv", "Harrier", "Hexa", "Indica", "Indigo", "Nexon", "Nano", "Punch", "Safari", "Sierra", "Sumo", "Tiago", "Tigor", "Zest"],
   Toyota: ["Camry", "Corolla Altis", "Etios", "Fortuner", "Glanza", "Grand Highlander", "Hilux", "Innova Crysta", "Innova Hycross", "Land Cruiser 300", "Legender", "Rumion", "Taisor", "Urban Cruiser", "Urban Cruiser Hyryder", "Vellfire", "Yaris"],
   Volkswagen: ["Ameo", "Golf GTI", "Jetta", "Passat", "Polo", "Taigun", "Tiguan", "T-Roc", "Vento", "Virtus"],
   Volvo: ["C40 Recharge", "EX30", "EX40", "S60", "S90", "XC40", "XC60", "XC90"],
@@ -59,9 +59,18 @@ export interface SavedVehicleEntry {
   model?: string | null;
 }
 
-const uniqueSorted = (values: string[]) =>
-  Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)))
-    .sort((a, b) => a.localeCompare(b));
+const normalizeVehicleName = (value: string) =>
+  value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+
+const uniqueSorted = (values: string[]) => {
+  const byNormalizedName = new Map<string, string>();
+  for (const value of values) {
+    const cleaned = value.trim().replace(/\s+/g, " ");
+    const key = normalizeVehicleName(cleaned);
+    if (key && !byNormalizedName.has(key)) byNormalizedName.set(key, cleaned);
+  }
+  return Array.from(byNormalizedName.values()).sort((a, b) => a.localeCompare(b));
+};
 
 export function getVehicleModels(make: string): string[] {
   const matchingMake = VEHICLE_MAKES.find(
@@ -91,13 +100,14 @@ export function searchVehicleOptions(
   limit = VEHICLE_SUGGESTION_LIMIT,
 ): string[] {
   const search = String(query || "").trim().toLocaleLowerCase();
+  const uniqueOptions = uniqueSorted(options);
   const ranked = search
-    ? options.filter((option) => option.toLocaleLowerCase().includes(search))
+    ? uniqueOptions.filter((option) => option.toLocaleLowerCase().includes(search))
       .sort((a, b) => {
         const aStarts = a.toLocaleLowerCase().startsWith(search);
         const bStarts = b.toLocaleLowerCase().startsWith(search);
         return Number(bStarts) - Number(aStarts) || a.localeCompare(b);
       })
-    : [...options];
+    : uniqueOptions;
   return ranked.slice(0, Math.max(0, limit));
 }
