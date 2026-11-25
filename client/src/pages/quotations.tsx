@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { FileText, Loader2, Printer, Search, Trash2, Eye, Plus, Send, Pencil } from "lucide-react";
+import { FileText, Loader2, Printer, Search, Trash2, Eye, Plus, Send, Pencil, ExternalLink } from "lucide-react";
 import { Layout } from "@/components/layout/layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -126,7 +126,7 @@ export default function QuotationsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold tracking-tight">Quotations</h1>
-            <p className="text-muted-foreground">Saved quotation drafts. These are not job cards or invoices.</p>
+            <p className="text-muted-foreground">Draft and converted quotations stay here for reference.</p>
           </div>
           <Button onClick={() => setLocation("/add-job?quotation=1")} className="bg-red-600 hover:bg-red-700">
             <Plus className="mr-2 h-4 w-4" /> New Quotation
@@ -145,7 +145,7 @@ export default function QuotationsPage() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle>Quotation Drafts</CardTitle>
+            <CardTitle>All Quotations</CardTitle>
             <Badge variant="outline">{filteredQuotations.length} found</Badge>
           </CardHeader>
           <CardContent>
@@ -156,7 +156,7 @@ export default function QuotationsPage() {
             ) : filteredQuotations.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground">
                 <FileText className="mx-auto mb-3 h-8 w-8 opacity-40" />
-                <p className="font-medium">{search ? "No quotations match your search." : "No quotation drafts yet."}</p>
+                <p className="font-medium">{search ? "No quotations match your search." : "No quotations yet."}</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -175,7 +175,14 @@ export default function QuotationsPage() {
                     {filteredQuotations.map((quotation) => (
                       <tr key={quotation.id} className="border-b last:border-0 hover:bg-slate-50">
                         <td className="px-3 py-3">
-                          <div className="font-semibold">{quotation.quotationNo}</div>
+                          <button
+                            type="button"
+                            className="font-semibold text-left hover:text-red-700 hover:underline"
+                            title="View quotation"
+                            onClick={() => setSelectedQuotation(quotation)}
+                          >
+                            {quotation.quotationNo}
+                          </button>
                           <Badge className={`mt-1 ${quotation.status === "converted" ? "bg-green-100 text-green-800 hover:bg-green-100" : "bg-amber-100 text-amber-800 hover:bg-amber-100"}`}>
                             {quotation.status === "converted" ? "Converted" : "Draft"}
                           </Badge>
@@ -200,12 +207,26 @@ export default function QuotationsPage() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              title={quotation.sourceData ? "Edit quotation or create job card" : "Original details unavailable for editing"}
-                              disabled={!quotation.sourceData || quotation.status === "converted"}
+                              title={quotation.status === "converted"
+                                ? "Already converted; view the quotation or open its job card"
+                                : quotation.sourceData
+                                  ? "Edit quotation or create job card"
+                                  : "Rebuild this older quotation as an editable job form"}
+                              disabled={quotation.status === "converted"}
                               onClick={() => setLocation(`/add-job?quotation=1&quotationId=${encodeURIComponent(quotation.id || "")}`)}
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
+                            {quotation.convertedJobCardId && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Open converted job card"
+                                onClick={() => setLocation(`/job-cards/${quotation.convertedJobCardId}`)}
+                              >
+                                <ExternalLink className="h-4 w-4 text-blue-600" />
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="icon"

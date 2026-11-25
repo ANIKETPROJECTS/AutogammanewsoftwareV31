@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { insertQuotationSchema } from "./schema";
-import { buildQuotationDocuments } from "./quotation";
+import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "./quotation";
 
 test("builds one draft quotation document for each assigned business", () => {
   const documents = buildQuotationDocuments({
@@ -70,4 +70,41 @@ test("quotation records retain editable form data and can be marked converted", 
   assert.equal(update.status, "converted");
   assert.equal(update.convertedJobCardId, "job-card-id");
   assert.equal((update.sourceData as any).ppfs[0].rollId, "roll-id");
+});
+
+test("older quotations rebuild editable details and flag unmatched PPF rolls", () => {
+  const sourceData = reconstructLegacyQuotationSourceData({
+    customerName: "Asha Nair",
+    phoneNumber: "9876543210",
+    vehicleMake: "Toyota",
+    vehicleModel: "Nexon",
+    vehicleType: "SUV",
+    date: "2026-11-23",
+    documents: [{
+      business: "Auto Gamma",
+      items: [
+        { type: "Service", name: "Ceramic Coating", price: 2000, warranty: "3 Years" },
+        {
+          type: "PPF",
+          name: "Matte Film (SUV - 5 Years)\nQuantity: 20sqft (from Roll A)",
+          price: 500,
+          category: "ppf-id",
+          rollUsed: 20,
+          warranty: "5 Years",
+        },
+      ],
+      discount: 100,
+      gstPercentage: 18,
+      gstMode: "exclusive",
+      laborCharge: 0,
+    }],
+  });
+
+  assert.equal(sourceData.customerName, "Asha Nair");
+  assert.equal(sourceData.services[0].name, "Ceramic Coating");
+  assert.equal(sourceData.businessAssignments["service-0"], "Auto Gamma");
+  assert.equal(sourceData.ppfs[0].ppfId, "ppf-id");
+  assert.equal(sourceData.ppfs[0].rollsUsed[0].rollName, "Roll A");
+  assert.equal(sourceData.ppfs[0].legacyRollSelectionRequired, true);
+  assert.equal(sourceData.autoGammaDiscount, 100);
 });

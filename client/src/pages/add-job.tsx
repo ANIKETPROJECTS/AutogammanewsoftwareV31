@@ -58,7 +58,7 @@ import { filterInquiries, paginateInquiries } from "@shared/inquiry-list";
 import { InquiryDateRangeFilter } from "@/components/ui/inquiry-date-range-filter";
 import { PrintableInvoice } from "@/pages/invoice";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
-import { buildQuotationDocuments } from "@shared/quotation";
+import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
 
 function getPpfRollId(roll: any): string {
   const rawId = roll?._id ?? roll?.id ?? roll?.rollId;
@@ -1380,17 +1380,8 @@ export default function AddJobPage() {
 
   useEffect(() => {
     if (!quotationId || !quotationToEdit) return;
-    if (!quotationToEdit.sourceData) {
-      toast({
-        title: "Quotation cannot be edited",
-        description: "This older quotation does not contain the original job-card details. Create a new quotation to edit or convert it safely.",
-        variant: "destructive",
-      });
-      setLocation("/quotations");
-      return;
-    }
-
-    const saved = quotationToEdit.sourceData as Record<string, any>;
+    const saved = (quotationToEdit.sourceData as Record<string, any> | undefined) ||
+      reconstructLegacyQuotationSourceData(quotationToEdit);
     const services = Array.isArray(saved.services) ? saved.services : [];
     const ppfs = Array.isArray(saved.ppfs) ? saved.ppfs : [];
     const accessories = Array.isArray(saved.accessories) ? saved.accessories : [];
@@ -1445,7 +1436,7 @@ export default function AddJobPage() {
     setGstNumber(saved.gstNumber || quotationToEdit.customerGstNumber || "");
     setFreePpfWearAndTear(Boolean(saved.freePpfWearAndTear || ppfs.some((item: any) => item.wearAndTearFree)));
     setHasPrefilled(true);
-  }, [quotationId, quotationToEdit, form.reset, setLocation, toast]);
+  }, [quotationId, quotationToEdit, form.reset]);
 
   const { fields: serviceFields, append: appendService, remove: removeService } = useFieldArray({
     control: form.control,
@@ -1484,12 +1475,64 @@ export default function AddJobPage() {
     service => String(service.category || "").trim().toLowerCase() === "complimentary" && Boolean(service.id),
   );
   const selectedComplimentaryItems = form.watch("complimentaryItems") || [];
+  const selectedPpfsForForm = form.watch("ppfs") || [];
+  const hasUnassignedLegacyPpfRolls = selectedPpfsForForm.some(
+    (ppf: any) => Boolean(ppf.legacyRollSelectionRequired),
+  );
   const selectedComplimentaryIds = new Set(
     selectedComplimentaryItems.map((item) => String(item.id)),
   );
-  const { data: ppfMasters = [] } = useQuery<PPFMaster[]>({
+  const { data: ppfMasters = [], isLoading: isLoadingPpfMasters } = useQuery<PPFMaster[]>({
     queryKey: [api.masters.ppf.list.path],
   });
+
+  useEffect(() => {
+    if (!quotationId || isLoadingPpfMasters) return;
+    const currentPpfs = form.getValues("ppfs") || [];
+    if (!currentPpfs.some((ppf: any) => ppf.legacyRollSelectionRequired)) return;
+
+    const normalizeName = (value: unknown) =>
+      String(value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const resolvedPpfs = currentPpfs.map((ppf: any) => {
+      if (!ppf.legacyRollSelectionRequired) return ppf;
+      const master = ppfMasters.find((item) =>
+        (ppf.ppfId && String(item.id) === String(ppf.ppfId)) ||
+        normalizeName(item.name) === normalizeName(String(ppf.name || "").split("\n")[0]),
+      );
+      const originalRolls = Array.isArray(ppf.rollsUsed) ? ppf.rollsUsed : [];
+      const rollsToResolve = originalRolls.length
+        ? originalRolls
+        : Number(ppf.rollUsed) > 0
+          ? [{ rollId: "", rollName: "Roll needs selection", rollUsed: Number(ppf.rollUsed) }]
+          : [];
+      const rollsUsed = rollsToResolve.map((entry: any) => {
+        if (entry.rollId) return entry;
+        const matchingRoll = master?.rolls?.find(
+          (roll: any) => normalizeName(roll.name) === normalizeName(entry.rollName),
+        );
+        return matchingRoll
+          ? { ...entry, rollId: getPpfRollId(matchingRoll), rollName: matchingRoll.name }
+          : entry;
+      });
+      const expectedSqft = Number(ppf.rollUsed) || 0;
+      const assignedSqft = rollsUsed.reduce(
+        (sum: number, roll: any) => sum + (Number(roll.rollUsed) || 0),
+        0,
+      );
+      const allRollsAssigned =
+        rollsUsed.length > 0 &&
+        rollsUsed.every((roll: any) => Boolean(roll.rollId)) &&
+        (expectedSqft <= 0 || Math.abs(assignedSqft - expectedSqft) < 0.01);
+      return {
+        ...ppf,
+        rollsUsed,
+        rollId: rollsUsed.length === 1 ? rollsUsed[0].rollId || "" : "",
+        rollName: rollsUsed.length === 1 ? rollsUsed[0].rollName || "" : "",
+        legacyRollSelectionRequired: !allRollsAssigned,
+      };
+    });
+    form.setValue("ppfs", resolvedPpfs, { shouldDirty: false });
+  }, [quotationId, quotationToEdit, isLoadingPpfMasters, ppfMasters, form]);
   const { data: accessories = [] } = useQuery<AccessoryMaster[]>({
     queryKey: [api.masters.accessories.list.path],
   });
@@ -2271,6 +2314,18 @@ export default function AddJobPage() {
 
   const handleCompleteWithBusiness = () => {
     if (!pendingFormData) return;
+    if (
+      !isQuotationMode &&
+      quotationId &&
+      (pendingFormData.ppfs || []).some((ppf: any) => ppf.legacyRollSelectionRequired)
+    ) {
+      toast({
+        title: "Select the PPF roll before converting",
+        description: "This older quotation did not retain a usable roll ID. Remove and re-add the affected PPF item with the correct roll selected so stock is deducted from the right roll.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     const laborCharge = Number(pendingFormData.laborCharge || 0);
     const discount = Number(pendingFormData.discount || 0);
@@ -3642,6 +3697,11 @@ export default function AddJobPage() {
               </CardHeader>
               {ppfExpanded && (
               <CardContent className="space-y-4 p-4 sm:p-6">
+                {hasUnassignedLegacyPpfRolls && (
+                  <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    This older quotation did not save a matching roll ID for every PPF item. Before converting it, remove and add back any flagged PPF item with the correct roll selected. This prevents stock being deducted from the wrong roll.
+                  </div>
+                )}
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
                   <input
                     type="checkbox"
@@ -3815,6 +3875,11 @@ export default function AddJobPage() {
                                 {line}
                               </span>
                             ))}
+                            {field.legacyRollSelectionRequired && (
+                              <span className="mt-1 text-xs font-medium text-amber-700">
+                                Roll needs selection — remove and re-add this PPF before converting.
+                              </span>
+                            )}
                           </div>
                           <Button variant="ghost" size="icon" type="button" onClick={() => removePPF(index)} className="h-8 w-8 text-slate-400 hover:text-red-600">
                             <Trash2 className="h-4 w-4" />

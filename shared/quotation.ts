@@ -20,6 +20,174 @@ type QuotationSource = {
 
 type BusinessAssignments = Record<string, string | undefined>;
 
+export function reconstructLegacyQuotationSourceData(quotation: {
+  customerName?: string;
+  phoneNumber?: string;
+  emailAddress?: string;
+  customerGstNumber?: string;
+  vehicleMake?: string;
+  vehicleModel?: string;
+  vehicleYear?: string;
+  licensePlate?: string;
+  vehicleType?: string;
+  date?: string;
+  documents?: Array<{
+    business: BusinessName;
+    items?: any[];
+    discount?: number;
+    laborCharge?: number;
+    gstPercentage?: number;
+    gstMode?: "inclusive" | "exclusive";
+  }>;
+}) {
+  const services: any[] = [];
+  const ppfs: any[] = [];
+  const accessories: any[] = [];
+  const paintingDenting: any[] = [];
+  const complimentaryItems: any[] = [];
+  const businessAssignments: BusinessAssignments = {};
+  let laborCharge = 0;
+  let laborBusiness: BusinessName = "Auto Gamma";
+
+  for (const document of quotation.documents || []) {
+    for (const item of document.items || []) {
+      const itemType = String(item.type || "").toLowerCase();
+      const name = String(item.name || "");
+      const price = Number(item.price) || 0;
+
+      if (itemType === "labor") {
+        laborCharge += price * (Number(item.quantity) || 1);
+        laborBusiness = document.business;
+      } else if (itemType === "ppf") {
+        const rollMatches = Array.from(
+          name.matchAll(/(?:Quantity:\s*)?([\d.]+)\s*sqft\s*\(from\s+([^)]+)\)/gi),
+          (match) => ({
+            rollId: "",
+            rollName: String(match[2] || "").trim(),
+            rollUsed: Number(match[1]) || 0,
+          }),
+        ).filter((roll) => roll.rollName && roll.rollUsed > 0);
+        const rollUsed = Number(item.rollUsed) || rollMatches.reduce((sum, roll) => sum + roll.rollUsed, 0);
+        const ppfId = String(item.category || "");
+        const ppfIndex = ppfs.length;
+        ppfs.push({
+          id: ppfId || `legacy-ppf-${ppfIndex}`,
+          ppfId,
+          name: name.replace(/\s*[—-]\s*FREE PPF Wear-and-Tear Service\s*$/i, ""),
+          price,
+          standardPrice: price,
+          business: document.business,
+          warranty: item.warranty || "",
+          technician: item.technician,
+          hsnCode: item.hsnCode || "",
+          wearAndTearFree: Boolean(item.wearAndTearFree),
+          rollUsed,
+          rollId: rollMatches.length === 1 ? "" : undefined,
+          rollsUsed: rollMatches.length
+            ? rollMatches
+            : rollUsed > 0 ? [{ rollId: "", rollName: "Roll needs selection", rollUsed }] : [],
+          legacyRollSelectionRequired: true,
+        });
+        businessAssignments[`ppf-${ppfIndex}`] = document.business;
+      } else if (itemType === "accessory") {
+        const index = accessories.length;
+        accessories.push({
+          id: String(item.category || name || `legacy-accessory-${index}`),
+          name,
+          price,
+          quantity: Number(item.quantity) || 1,
+          category: item.category || "",
+          hsnCode: item.hsnCode || "",
+          business: document.business,
+        });
+        businessAssignments[`accessory-${index}`] = document.business;
+      } else if (itemType === "complimentary") {
+        const index = complimentaryItems.length;
+        complimentaryItems.push({
+          id: name || `legacy-complimentary-${index}`,
+          name,
+          business: document.business,
+        });
+        businessAssignments[`complimentary-${index}`] = document.business;
+      } else if (itemType === "service") {
+        const panelMatch = name.match(/^Painting & Denting - (.+?) \(([^()]*)\)$/i);
+        if (panelMatch) {
+          const index = paintingDenting.length;
+          paintingDenting.push({
+            panel: panelMatch[1],
+            workType: panelMatch[2],
+            price,
+            business: document.business,
+          });
+          businessAssignments[`paintingDenting-${index}`] = document.business;
+        } else {
+          const index = services.length;
+          services.push({
+            id: name || `legacy-service-${index}`,
+            name,
+            price,
+            warranty: item.warranty || "",
+            technician: item.technician,
+            hsnCode: item.hsnCode || "",
+            business: document.business,
+          });
+          businessAssignments[`service-${index}`] = document.business;
+        }
+      }
+    }
+    laborCharge = Math.max(laborCharge, Number(document.laborCharge) || 0);
+    if (Number(document.laborCharge) > 0) laborBusiness = document.business;
+  }
+
+  const autoGammaDiscount = (quotation.documents || [])
+    .filter((document) => document.business === "Auto Gamma")
+    .reduce((sum, document) => sum + (Number(document.discount) || 0), 0);
+  const agnxDiscount = (quotation.documents || [])
+    .filter((document) => document.business === "AGNX")
+    .reduce((sum, document) => sum + (Number(document.discount) || 0), 0);
+  const gstDocument = (quotation.documents || []).find((document) => document.business === "Auto Gamma");
+  const customerGstNumber = quotation.customerGstNumber || "";
+  const discountBusiness = autoGammaDiscount > 0 && agnxDiscount > 0
+    ? "Split"
+    : agnxDiscount > 0 ? "AGNX" : "Auto Gamma";
+
+  return {
+    customerName: quotation.customerName || "",
+    phoneNumber: quotation.phoneNumber || "",
+    emailAddress: quotation.emailAddress || "",
+    customerGstNumber,
+    hasGst: Boolean(customerGstNumber),
+    gstNumber: customerGstNumber,
+    referralSource: "",
+    referrerName: "",
+    referrerPhone: "",
+    make: quotation.vehicleMake || "",
+    model: quotation.vehicleModel || "",
+    year: quotation.vehicleYear || "",
+    licensePlate: quotation.licensePlate || "",
+    vehicleType: quotation.vehicleType || "",
+    services,
+    ppfs,
+    accessories,
+    paintingDenting,
+    complimentaryItems,
+    laborCharge,
+    laborBusiness,
+    discount: autoGammaDiscount + agnxDiscount,
+    autoGammaDiscount,
+    agnxDiscount,
+    discountBusiness,
+    discountSplit: { autoGamma: autoGammaDiscount, agnx: agnxDiscount },
+    gst: Number(gstDocument?.gstPercentage) || 0,
+    gstMode: gstDocument?.gstMode || "exclusive",
+    serviceNotes: "",
+    date: quotation.date || new Date().toISOString().slice(0, 10),
+    businessAssignments,
+    freePpfWearAndTear: ppfs.some((item) => item.wearAndTearFree),
+    reconstructedFromDocuments: true,
+  };
+}
+
 export function buildQuotationDocuments(
   source: QuotationSource,
   assignments: BusinessAssignments = {},
