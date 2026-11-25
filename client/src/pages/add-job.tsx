@@ -3,6 +3,7 @@ import ExpensesPage from "@/pages/expenses";
 import { PAYMENT_METHODS, LEGACY_PAYMENT_METHODS } from "@shared/payment-methods";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { VehicleNamePicker } from "@/components/ui/vehicle-name-picker";
 import {
   Form,
   FormControl,
@@ -59,6 +60,7 @@ import { InquiryDateRangeFilter } from "@/components/ui/inquiry-date-range-filte
 import { PrintableInvoice } from "@/pages/invoice";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
 import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
+import { getVehicleModels, VEHICLE_MAKES } from "@/lib/vehicle-catalog";
 
 function getPpfRollId(roll: any): string {
   const rawId = roll?._id ?? roll?.id ?? roll?.rollId;
@@ -153,12 +155,8 @@ function RollCombobox({
     referralSource: z.string().optional().or(z.literal("")),
     referrerName: z.string().optional().or(z.literal("")),
     referrerPhone: z.string().optional().or(z.literal("")),
-    make: z.string().min(1, "Vehicle make is required").transform(val => 
-      val.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ')
-    ),
-    model: z.string().min(1, "Vehicle model is required").transform(val => 
-      val.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ')
-    ),
+    make: z.string().min(1, "Vehicle make is required"),
+    model: z.string().min(1, "Vehicle model is required"),
     year: z.string().optional().or(z.literal("")).refine(val => !val || /^\d{4}$/.test(val), "Year must be a 4-digit number"),
     licensePlate: z.string().min(1, "License plate is required").refine(val => {
       const standard = /^[A-Z]{2}\s\d{2}\s[A-Z]{2}\s\d{4}$/;
@@ -1475,6 +1473,8 @@ export default function AddJobPage() {
     service => String(service.category || "").trim().toLowerCase() === "complimentary" && Boolean(service.id),
   );
   const selectedComplimentaryItems = form.watch("complimentaryItems") || [];
+  const vehicleMakeValue = form.watch("make") || "";
+  const vehicleModelOptions = getVehicleModels(vehicleMakeValue);
   const selectedPpfsForForm = form.watch("ppfs") || [];
   const hasUnassignedLegacyPpfRolls = selectedPpfsForForm.some(
     (ppf: any) => Boolean(ppf.legacyRollSelectionRequired),
@@ -3215,15 +3215,19 @@ export default function AddJobPage() {
                       <FormItem>
                         <FormLabel className="text-sm font-semibold text-slate-700">Make *</FormLabel>
                         <FormControl>
-                          <Input 
-                            placeholder="e.g. Toyota" 
-                            {...field} 
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const transformed = val.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-                              field.onChange(transformed);
+                          <VehicleNamePicker
+                            value={field.value || ""}
+                            options={VEHICLE_MAKES}
+                            placeholder="Search or type vehicle make"
+                            ariaLabel="Vehicle make"
+                            data-testid="input-vehicle-make"
+                            invalid={Boolean(form.formState.errors.make)}
+                            onChange={field.onChange}
+                            onSelect={(value) => {
+                              if (value !== field.value) {
+                                form.setValue("model", "", { shouldDirty: true, shouldValidate: false });
+                              }
                             }}
-                            className={`h-11 ${form.formState.errors.make ? "border-red-500 ring-1 ring-red-500 bg-red-50" : ""}`} 
                           />
                         </FormControl>
                         {form.formState.errors.make && (
@@ -3241,15 +3245,14 @@ export default function AddJobPage() {
                       <FormItem>
                         <FormLabel className="text-sm font-semibold text-slate-700">Model *</FormLabel>
                         <FormControl>
-                          <Input 
-                            placeholder="e.g. Camry" 
-                            {...field} 
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const transformed = val.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-                              field.onChange(transformed);
-                            }}
-                            className={`h-11 ${form.formState.errors.model ? "border-red-500 ring-1 ring-red-500 bg-red-50" : ""}`} 
+                          <VehicleNamePicker
+                            value={field.value || ""}
+                            options={vehicleModelOptions}
+                            placeholder={vehicleMakeValue ? "Search or type vehicle model" : "Type a model or select a make first"}
+                            ariaLabel="Vehicle model"
+                            data-testid="input-vehicle-model"
+                            invalid={Boolean(form.formState.errors.model)}
+                            onChange={field.onChange}
                           />
                         </FormControl>
                         {form.formState.errors.model && (
