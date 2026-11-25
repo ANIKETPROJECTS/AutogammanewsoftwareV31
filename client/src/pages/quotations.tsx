@@ -74,8 +74,15 @@ export default function QuotationsPage() {
     mutationFn: async (quotation: Quotation) => {
       if (!quotation.id) throw new Error("Quotation ID is missing.");
       setSendingQuotationId(quotation.id);
-      const response = await apiRequest("POST", `/api/quotations/${quotation.id}/send-whatsapp`);
-      return { quotation, result: await response.json() };
+      const response = await fetch(`/api/quotations/${quotation.id}/send-whatsapp`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(result.message || `WhatsApp returned HTTP ${response.status}.`);
+      }
+      return { quotation, result };
     },
     onSuccess: ({ quotation, result }) => {
       toast({

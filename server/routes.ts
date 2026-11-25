@@ -38,6 +38,12 @@ import {
 import { reportWhatsAppSendToLiveChat, getLiveChatReportingStatus } from "./whatsapp-live-chat";
 import { saveLiveChatReportStatus, loadLiveChatReportStatus } from "./whatsapp-live-chat-status";
 import {
+  getQuotationWhatsAppFirstName,
+  isQuotationWhatsAppTemplateBody,
+  QUOTATION_WHATSAPP_TEMPLATE_BODY,
+  QUOTATION_WHATSAPP_TEMPLATE_NAME,
+} from "./quotation-whatsapp";
+import {
   AiravataInboxError,
   getAiravataConversations,
   getAiravataConversationCounts,
@@ -545,10 +551,14 @@ async function getApprovedDocumentTemplateComponents(
   document: InvoiceDocumentReference,
   templateName: string,
   textValues: DocumentTemplateTextValues,
+  expectedBody?: string,
 ): Promise<InvoiceTemplateComponent[] | undefined> {
   try {
     const businessAccountId = String(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || "").trim();
     if (!businessAccountId) {
+      if (expectedBody) {
+        throw new Error("WhatsApp quotation template verification is unavailable. Configure WHATSAPP_BUSINESS_ACCOUNT_ID.");
+      }
       console.warn(
         "[WHATSAPP DOCUMENT] WHATSAPP_BUSINESS_ACCOUNT_ID is not configured; using fallback template components.",
       );
@@ -600,6 +610,9 @@ async function getApprovedDocumentTemplateComponents(
         item?.status === "APPROVED",
     );
     if (!template) {
+      if (expectedBody) {
+        throw new Error(`The approved WhatsApp template "${templateName}" was not found in en_US.`);
+      }
       console.warn("[WHATSAPP DOCUMENT] Approved en_US template was not found:", {
         templateName,
         returnedTemplates: Array.isArray(templatesBody?.data) ? templatesBody.data.length : 0,
@@ -612,6 +625,27 @@ async function getApprovedDocumentTemplateComponents(
           : [],
       });
       return undefined;
+    }
+
+    const bodyText = (template.components || []).find(
+      (component: any) => String(component?.type || "").toUpperCase() === "BODY",
+    )?.text;
+    if (expectedBody && !isQuotationWhatsAppTemplateBody(String(bodyText || ""))) {
+      throw new Error(
+        `The approved WhatsApp template "${templateName}" does not match the requested quotation message. Update and approve the exact quotation text in WhatsApp Manager.`,
+      );
+    }
+    if (
+      expectedBody &&
+      !(template.components || []).some(
+        (component: any) =>
+          String(component?.type || "").toUpperCase() === "HEADER" &&
+          String(component?.format || "").toUpperCase() === "DOCUMENT",
+      )
+    ) {
+      throw new Error(
+        `The approved WhatsApp template "${templateName}" must have a document header to attach the quotation PDF.`,
+      );
     }
 
     const parameterFormat = String(template.parameter_format || "").toUpperCase();
@@ -665,6 +699,9 @@ async function getApprovedDocumentTemplateComponents(
     return variableComponents;
   } catch (error: any) {
     console.warn("[WHATSAPP DOCUMENT] Template metadata lookup failed:", { templateName, message: error?.message || error });
+    if (expectedBody) {
+      throw new Error(error?.message || "Could not verify the approved quotation template.");
+    }
     return undefined;
   }
 }
@@ -678,6 +715,7 @@ async function sendDocumentTemplateMessage(
     positional: [customerName],
     named: { customer_name: customerName },
   },
+  expectedBody?: string,
 ) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!phoneNumberId) {
@@ -695,6 +733,7 @@ async function sendDocumentTemplateMessage(
     document,
     templateName,
     textValues,
+    expectedBody,
   );
   const componentVariants: InvoiceTemplateComponent[][] = discoveredComponents
     ? [discoveredComponents]
@@ -2141,7 +2180,10 @@ app.use((req, res, next) => {
         return res.status(400).json({ message: "This quotation has no business documents to send." });
       }
 
-      const templateName = String(process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME || "quotation_message").trim();
+      const templateName = String(
+        process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME || QUOTATION_WHATSAPP_TEMPLATE_NAME,
+      ).trim();
+      const firstName = getQuotationWhatsAppFirstName(quotation.customerName);
       for (const document of quotation.documents) {
         const printableDocument = {
           invoiceNo: quotation.quotationNo,
@@ -2197,20 +2239,15 @@ app.use((req, res, next) => {
           { mediaId: uploadBody.id, filename },
           templateName,
           {
-            positional: [
-              quotation.customerName,
-              quotation.quotationNo,
-              String(Math.round(Number(document.totalAmount) || 0)),
-              document.business,
-            ],
+            positional: [firstName],
             named: {
-              customer_name: quotation.customerName,
-              quotation_number: quotation.quotationNo,
-              quotation_no: quotation.quotationNo,
-              total_amount: String(Math.round(Number(document.totalAmount) || 0)),
-              business: document.business,
+              customer_name: firstName,
+              customername: firstName,
+              first_name: firstName,
+              firstname: firstName,
             },
           },
+          QUOTATION_WHATSAPP_TEMPLATE_BODY,
         );
         if (result.status !== "sent") throw new Error(result.reason);
         acceptedDocuments.push({ business: document.business, messageId: result.messageId });

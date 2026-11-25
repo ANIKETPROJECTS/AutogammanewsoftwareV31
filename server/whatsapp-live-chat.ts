@@ -35,7 +35,12 @@ export function getLiveChatReportingStatus(
     baseUrl: validBaseUrl ? new URL(env.AIRAVATA_API_BASE_URL!).origin : null,
     apiKeyConfigured: Boolean(env.AIRAVATA_API_KEY?.trim()),
     validBaseUrl, missingKeys,
-    coveredMessages: ["Inquiry templates", "Invoice templates and PDFs", "PPF inspection templates"],
+    coveredMessages: [
+      "Inquiry templates",
+      "Invoice templates and PDFs",
+      "Quotation templates and PDFs",
+      "PPF inspection templates",
+    ],
     lastReport: storedReport,
   };
 }

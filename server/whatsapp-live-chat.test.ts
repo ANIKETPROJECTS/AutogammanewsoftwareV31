@@ -12,16 +12,26 @@ const sentTemplate = (name: string, document = false) => ({
       name, language: { code: "en_US" },
       components: [
         { type: "body", parameters: [{ type: "text", text: "Asha" }] },
-        ...(document ? [{ type: "header", parameters: [{ type: "document", document: { id: "uploaded-media", filename: "Invoice_test.pdf" } }] }] : []),
+        ...(document ? [{
+          type: "header",
+          parameters: [{
+            type: "document",
+            document: {
+              id: "uploaded-media",
+              filename: name === "quotation_message" ? "Quotation_test.pdf" : "Invoice_test.pdf",
+            },
+          }],
+        }] : []),
       ],
     },
   }),
 });
-for (const name of ["inquiry_message", "invoice_message", "inspection_ppf"]) {
+for (const name of ["inquiry_message", "invoice_message", "quotation_message", "inspection_ppf"]) {
   test(`${name} is recorded once after acceptance with its actual template body`, async () => {
     const reports: AiravataOutboundMessagePayload[] = [];
     const metaResponse = response();
-    await reportWhatsAppSendToLiveChat("/v23.0/sender-id/messages", sentTemplate(name, name === "invoice_message"), metaResponse, {
+    const includesDocument = ["invoice_message", "quotation_message"].includes(name);
+    await reportWhatsAppSendToLiveChat("/v23.0/sender-id/messages", sentTemplate(name, includesDocument), metaResponse, {
       configured: () => true,
       getTemplate: async (requestedName, language) => {
         assert.equal(requestedName, name); assert.equal(language, "en_US");
@@ -35,8 +45,10 @@ for (const name of ["inquiry_message", "invoice_message", "inspection_ppf"]) {
     assert.equal(reports[0].recipientPhone, "+919876543210");
     assert.equal(reports[0].whatsappMessageId, "wamid.test");
     assert.ok(Date.parse(reports[0].sentAt));
-    if (name === "invoice_message") assert.deepEqual(reports[0].media, {
-      type: "document", url: undefined, filename: "Invoice_test.pdf",
+    if (includesDocument) assert.deepEqual(reports[0].media, {
+      type: "document",
+      url: undefined,
+      filename: name === "quotation_message" ? "Quotation_test.pdf" : "Invoice_test.pdf",
     });
     assert.equal((await metaResponse.json()).messages[0].id, "wamid.test", "reporting must not consume the sender's response");
   });
@@ -65,6 +77,7 @@ test("missing configuration is visible and does not change an accepted send", as
   const status = getLiveChatReportingStatus({ AIRAVATA_API_BASE_URL: "https://app.atwassup.com" });
   assert.equal(status.configured, false);
   assert.equal(status.apiKeyConfigured, false);
+  assert.ok(status.coveredMessages.includes("Quotation templates and PDFs"));
   assert.ok(status.missingKeys.includes("AIRAVATA_API_KEY"));
   const configured = getLiveChatReportingStatus({
     AIRAVATA_API_BASE_URL: "https://app.atwassup.com",
