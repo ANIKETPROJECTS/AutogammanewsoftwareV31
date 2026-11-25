@@ -152,7 +152,7 @@ export default function QuotationsPage() {
             {isLoading ? (
               <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-red-600" /></div>
             ) : isError ? (
-              <p className="py-8 text-center text-sm text-red-600">Unable to load quotation drafts.</p>
+              <p className="py-8 text-center text-sm text-red-600">Unable to load quotations.</p>
             ) : filteredQuotations.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground">
                 <FileText className="mx-auto mb-3 h-8 w-8 opacity-40" />
@@ -160,10 +160,11 @@ export default function QuotationsPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-sm">
+                <table className="w-full min-w-[820px] text-sm">
                   <thead>
                     <tr className="border-b text-left text-xs uppercase text-muted-foreground">
                       <th className="px-3 py-3">Quotation</th>
+                      <th className="px-3 py-3">Status</th>
                       <th className="px-3 py-3">Customer</th>
                       <th className="px-3 py-3">Vehicle</th>
                       <th className="px-3 py-3">Date</th>
@@ -183,7 +184,12 @@ export default function QuotationsPage() {
                           >
                             {quotation.quotationNo}
                           </button>
-                          <Badge className={`mt-1 ${quotation.status === "converted" ? "bg-green-100 text-green-800 hover:bg-green-100" : "bg-amber-100 text-amber-800 hover:bg-amber-100"}`}>
+                        </td>
+                        <td className="px-3 py-3">
+                          <Badge className={quotation.status === "converted"
+                            ? "bg-green-100 text-green-800 hover:bg-green-100"
+                            : "bg-amber-100 text-amber-800 hover:bg-amber-100"}
+                          >
                             {quotation.status === "converted" ? "Converted" : "Draft"}
                           </Badge>
                         </td>
@@ -243,7 +249,7 @@ export default function QuotationsPage() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              title="Delete draft"
+                              title="Delete quotation"
                               onClick={() => setQuotationToDelete(quotation)}
                               disabled={deleteMutation.isPending}
                             >
@@ -264,7 +270,7 @@ export default function QuotationsPage() {
       <Dialog open={!!selectedQuotation} onOpenChange={(open) => !open && setSelectedQuotation(null)}>
         <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{selectedQuotation ? `Quotation Draft · ${selectedQuotation.quotationNo}` : "Quotation Draft"}</DialogTitle>
+            <DialogTitle>{selectedQuotation ? `Quotation · ${selectedQuotation.quotationNo}` : "Quotation"}</DialogTitle>
           </DialogHeader>
           {selectedQuotation && (
             <div className="space-y-4">

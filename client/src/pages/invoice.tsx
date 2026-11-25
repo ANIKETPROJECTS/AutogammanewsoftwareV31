@@ -464,19 +464,16 @@ export function PrintableInvoice({
         </div>
       </div>
 
-      {/* Footer Note */}
-      <div className="mt-8 pt-4 border-t border-slate-200">
-        <p className="text-xs text-slate-500 italic">
-          {documentType === "quotation"
-            ? "This is a quotation draft for the listed services and prices. It is not an invoice or a job card."
-            : "Please Note: Please be advised that the booking amount mentioned in this invoice is non-refundable. This amount secures your reservation and cannot be returned in case of cancellation or modification."}
-        </p>
-        <div className="mt-6 text-center">
-          <p className="text-lg font-bold text-slate-700">
-            {documentType === "quotation" ? "Quotation — Draft Only" : "Thank You For Your Business"}
+      {documentType !== "quotation" && (
+        <div className="mt-8 pt-4 border-t border-slate-200">
+          <p className="text-xs text-slate-500 italic">
+            Please Note: Please be advised that the booking amount mentioned in this invoice is non-refundable. This amount secures your reservation and cannot be returned in case of cancellation or modification.
           </p>
+          <div className="mt-6 text-center">
+            <p className="text-lg font-bold text-slate-700">Thank You For Your Business</p>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

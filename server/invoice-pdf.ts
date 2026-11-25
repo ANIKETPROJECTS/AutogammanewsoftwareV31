@@ -439,9 +439,7 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   lineAt(y, 50, 545, 0.8);
   pages[pageIndex].push("0 0 0 rg");
   y -= 18;
-  if (isQuotation) {
-    textAt("This quotation is a price estimate, not a tax invoice or job card.", 50, y, 8);
-  } else {
+  if (!isQuotation) {
     textAt(
       "Please Note: Please be advised that the booking amount mentioned in this invoice is non-refundable. This amount",
       50,
@@ -450,9 +448,9 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
     );
     y -= 12;
     textAt("secures your reservation and cannot be returned in case of cancellation or modification.", 50, y, 8);
+    y -= 30;
+    textAt("Thank You For Your Business", 205, y, 11, true);
   }
-  y -= 30;
-  textAt(isQuotation ? "Quotation — Draft Only" : "Thank You For Your Business", 205, y, 11, true);
 
   const objects: Array<string | Buffer | undefined> = [];
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";

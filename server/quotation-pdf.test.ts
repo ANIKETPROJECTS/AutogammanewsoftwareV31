@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createInvoicePdf } from "./invoice-pdf";
 
-test("quotation PDF is labeled as a draft and excludes invoice payment status", () => {
+test("quotation PDF excludes draft-only disclaimers and invoice payment status", () => {
   const pdf = createInvoicePdf({
     invoiceNo: "QT-2026-11-001",
     business: "Auto Gamma",
@@ -20,7 +20,7 @@ test("quotation PDF is labeled as a draft and excludes invoice payment status", 
   }).toString("latin1");
 
   assert.match(pdf, /QUOTATION DETAILS/);
-  assert.match(pdf, /Quotation - Draft Only/);
-  assert.match(pdf, /not a tax invoice or job card/);
+  assert.doesNotMatch(pdf, /Quotation - Draft Only/);
+  assert.doesNotMatch(pdf, /not a tax invoice or job card/);
   assert.doesNotMatch(pdf, /PAYMENT STATUS/);
 });
