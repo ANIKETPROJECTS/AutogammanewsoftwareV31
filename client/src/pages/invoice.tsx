@@ -273,6 +273,13 @@ export function PrintableInvoice({
   const invoicePaidAmount = getInvoicePaidAmount(invoice);
   const invoiceTotalAmount = getInvoiceTotal(invoice);
   const invoiceRemaining = Math.max(0, invoiceTotalAmount - invoicePaidAmount);
+  const hasVehicleDetails = Boolean(
+    invoice.vehicleMake ||
+    invoice.vehicleModel ||
+    invoice.vehicleYear ||
+    invoice.licensePlate ||
+    invoice.vehicleType,
+  );
   
   return (
     <div className="print-invoice bg-white p-8" id={elementId}>
@@ -285,7 +292,7 @@ export function PrintableInvoice({
 
 
       {/* Bill To and Vehicle Details */}
-      <div className="grid grid-cols-2 gap-8 mb-6 bg-slate-50 p-4 rounded-lg">
+      <div className={`grid ${hasVehicleDetails ? "grid-cols-2" : "grid-cols-1"} gap-8 mb-6 bg-slate-50 p-4 rounded-lg`}>
         <div className="space-y-2">
           <p className="text-xs font-bold text-red-600 uppercase tracking-widest">Bill To</p>
           <p className="text-xl font-bold text-slate-900">{invoice.customerName}</p>
@@ -333,15 +340,17 @@ export function PrintableInvoice({
             </div>
           )}
         </div>
-        <div className="text-right space-y-2">
-          <p className="text-xs font-bold text-red-600 uppercase tracking-widest">Vehicle Details</p>
-          <div className="text-sm space-y-1">
-            <p className="text-slate-600"><span className="font-semibold text-slate-700">Make / Model:</span> {invoice.vehicleMake || "-"} {invoice.vehicleModel || ""}</p>
-            <p className="text-slate-600"><span className="font-semibold text-slate-700">Year:</span> {invoice.vehicleYear || "-"}</p>
-            <p className="text-slate-600"><span className="font-semibold text-slate-700">License Plate:</span> {invoice.licensePlate || "-"}</p>
-            {invoice.vehicleType && <p className="text-slate-600"><span className="font-semibold text-slate-700">Type:</span> {invoice.vehicleType}</p>}
+        {hasVehicleDetails && (
+          <div className="text-right space-y-2">
+            <p className="text-xs font-bold text-red-600 uppercase tracking-widest">Vehicle Details</p>
+            <div className="text-sm space-y-1">
+              <p className="text-slate-600"><span className="font-semibold text-slate-700">Make / Model:</span> {invoice.vehicleMake || "-"} {invoice.vehicleModel || ""}</p>
+              <p className="text-slate-600"><span className="font-semibold text-slate-700">Year:</span> {invoice.vehicleYear || "-"}</p>
+              <p className="text-slate-600"><span className="font-semibold text-slate-700">License Plate:</span> {invoice.licensePlate || "-"}</p>
+              {invoice.vehicleType && <p className="text-slate-600"><span className="font-semibold text-slate-700">Type:</span> {invoice.vehicleType}</p>}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Service Items Table */}

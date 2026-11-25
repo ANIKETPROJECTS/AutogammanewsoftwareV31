@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { jobCardSchema, paintingDentingJobItemSchema } from "./schema";
+import {
+  isAccessoryOnlyJobCard,
+  jobCardSchema,
+  paintingDentingJobItemSchema,
+} from "./schema";
 
 const panel = {
   id: "painting-denting-front-bumper",
@@ -62,4 +66,23 @@ test("a job card cannot save the same panel twice", () => {
     estimatedCost: 7000,
   });
   assert.equal(result.success, false);
+});
+
+test("only accessory-only sales can omit vehicle details", () => {
+  assert.equal(isAccessoryOnlyJobCard({ accessories: [{ id: "accessory-1" }] }), true);
+  assert.equal(
+    isAccessoryOnlyJobCard({
+      accessories: [{ id: "accessory-1" }],
+      services: [{ id: "service-1" }],
+    }),
+    false,
+  );
+  assert.equal(
+    isAccessoryOnlyJobCard({
+      accessories: [{ id: "accessory-1" }],
+      laborCharge: 500,
+    }),
+    false,
+  );
+  assert.equal(isAccessoryOnlyJobCard({ accessories: [] }), false);
 });

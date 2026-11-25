@@ -19,6 +19,7 @@ import {
   insertQuotationSchema,
   whatsappInquirySchema,
   purchaseItemSchema,
+  isAccessoryOnlyJobCard,
 } from "@shared/schema";
 import session from "express-session";
 import { connectDB } from "./db";
@@ -224,6 +225,18 @@ const createJobCardPayloadSchema = insertJobCardSchema.extend({
       }),
     )
     .optional(),
+}).superRefine((jobCard, ctx) => {
+  if (isAccessoryOnlyJobCard(jobCard)) return;
+
+  if (!jobCard.make.trim()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["make"], message: "Vehicle make is required." });
+  }
+  if (!jobCard.model.trim()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["model"], message: "Vehicle model is required." });
+  }
+  if (!jobCard.licensePlate.trim()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["licensePlate"], message: "License plate is required." });
+  }
 });
 
 async function whatsappGraphRequest(path: string, init: RequestInit): Promise<Response> {

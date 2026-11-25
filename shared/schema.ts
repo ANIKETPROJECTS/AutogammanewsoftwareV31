@@ -382,10 +382,11 @@ export const jobCardSchema = z.object({
   referralSource: z.string().optional().default(""),
   referrerName: z.string().optional(),
   referrerPhone: z.string().optional(),
-  make: z.string().min(1),
-  model: z.string().min(1),
+  make: z.string().default(""),
+  model: z.string().default(""),
   year: z.string().optional().or(z.literal("")).refine((value) => !value || /^\d{4}$/.test(value), "Year must be a 4-digit number"),
-  licensePlate: z.string().min(1).refine((value) => {
+  licensePlate: z.string().default("").refine((value) => {
+    if (!value) return true;
     const standard = /^[A-Z]{2}\s\d{2}\s[A-Z]{2}\s\d{4}$/;
     const bharat = /^\d{2}\sBH\s\d{4}\s[A-Z]{2}$/;
     return standard.test(value) || bharat.test(value);
@@ -442,6 +443,28 @@ export const jobCardSchema = z.object({
 export type JobCard = z.infer<typeof jobCardSchema>;
 export const insertJobCardSchema = jobCardSchema.omit({ id: true, jobNo: true, date: true, completedDate: true });
 export type InsertJobCard = z.infer<typeof insertJobCardSchema> & { date?: string };
+
+export interface AccessoryOnlyJobCardCandidate {
+  accessories?: readonly unknown[];
+  services?: readonly unknown[];
+  ppfs?: readonly unknown[];
+  paintingDenting?: readonly unknown[];
+  complimentaryItems?: readonly unknown[];
+  laborCharge?: number | null;
+}
+
+export function isAccessoryOnlyJobCard(
+  candidate: AccessoryOnlyJobCardCandidate,
+): boolean {
+  return (
+    (candidate.accessories?.length || 0) > 0 &&
+    (candidate.services?.length || 0) === 0 &&
+    (candidate.ppfs?.length || 0) === 0 &&
+    (candidate.paintingDenting?.length || 0) === 0 &&
+    (candidate.complimentaryItems?.length || 0) === 0 &&
+    !(Number(candidate.laborCharge) > 0)
+  );
+}
 
 // Invoice Schemas
 export const invoiceItemSchema = z.object({

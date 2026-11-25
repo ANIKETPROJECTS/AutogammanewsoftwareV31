@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@shared/routes";
-import { AccessoryMaster, ServiceMaster } from "@shared/schema";
+import { AccessoryMaster, ServiceMaster, isAccessoryOnlyJobCard } from "@shared/schema";
 import { calculateGstAmounts, formatGstAmount, splitGstAmount } from "@shared/gst";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -454,6 +454,11 @@ export default function PosPage() {
   const { sgstAmount, cgstAmount } = splitGstAmount(gstAmount);
   const gstModeLabel = gstMode === "inclusive" ? "Including GST" : "Excluding GST";
   const itemCount = cart.reduce((count, item) => count + item.quantity, 0);
+  const isAccessoryOnlySale = cart.length > 0 && isAccessoryOnlyJobCard({
+    accessories: cart.filter((item) => item.type === "Accessory"),
+    services: cart.filter((item) => item.type === "Service"),
+    laborCharge,
+  });
   const businessSubtotals = useMemo(() => {
     const subtotals = {
       "Auto Gamma": laborBusiness === "Auto Gamma" ? laborCharge : 0,
@@ -701,13 +706,16 @@ export default function PosPage() {
       const cleanYear = vehicle.year.trim();
       const cleanPlate = vehicle.licensePlate.trim();
 
-      if (!cleanName || !cleanMake || !cleanModel || !cleanPlate) {
-        throw new Error(
-          "Customer name, phone, make, model, and registration number are required.",
-        );
+      if (!cleanName) {
+        throw new Error("Customer name is required.");
       }
       if (!/^\d{10}$/.test(cleanPhone)) {
         throw new Error("Phone number must be exactly 10 digits.");
+      }
+      if (!isAccessoryOnlySale && (!cleanMake || !cleanModel || !cleanPlate || !vehicle.type)) {
+        throw new Error(
+          "Vehicle make, model, type, and registration number are required for service invoices.",
+        );
       }
       if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         throw new Error("Enter a valid email address.");
@@ -715,7 +723,7 @@ export default function PosPage() {
       if (cleanYear && !/^\d{4}$/.test(cleanYear)) {
         throw new Error("Year must be a 4-digit number.");
       }
-      if (!isValidRegistration(cleanPlate)) {
+      if (cleanPlate && !isValidRegistration(cleanPlate)) {
         throw new Error("Registration format: MH 01 AD 7898 or YY BH 0000 AA.");
       }
       if (cart.length === 0) throw new Error("Add at least one service or accessory.");
@@ -1921,9 +1929,16 @@ export default function PosPage() {
                 <Car className="h-4 w-4 text-red-600" />
                 <h2 className="text-sm font-extrabold text-slate-900">Vehicle information</h2>
               </div>
+              <p className="mt-1 text-[10px] text-slate-500">
+                {isAccessoryOnlySale
+                  ? "Optional for an accessory-only invoice."
+                  : "Required for service and vehicle-related invoices."}
+              </p>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <div>
-                  <Label className="text-[11px] text-slate-500">Make *</Label>
+                  <Label className="text-[11px] text-slate-500">
+                    Make {isAccessoryOnlySale ? "(optional)" : "*"}
+                  </Label>
                   <Input
                     value={vehicle.make}
                     onChange={(event) =>
@@ -1934,7 +1949,9 @@ export default function PosPage() {
                   />
                 </div>
                 <div>
-                  <Label className="text-[11px] text-slate-500">Model *</Label>
+                  <Label className="text-[11px] text-slate-500">
+                    Model {isAccessoryOnlySale ? "(optional)" : "*"}
+                  </Label>
                   <Input
                     value={vehicle.model}
                     onChange={(event) =>
@@ -1945,7 +1962,9 @@ export default function PosPage() {
                   />
                 </div>
                 <div>
-                  <Label className="text-[11px] text-slate-500">Registration *</Label>
+                  <Label className="text-[11px] text-slate-500">
+                    Registration {isAccessoryOnlySale ? "(optional)" : "*"}
+                  </Label>
                   <Input
                     value={vehicle.licensePlate}
                     onChange={(event) =>
@@ -1996,7 +2015,9 @@ export default function PosPage() {
                   )}
                 </div>
                 <div className="col-span-2">
-                  <Label className="text-[11px] text-slate-500">Vehicle type *</Label>
+                  <Label className="text-[11px] text-slate-500">
+                    Vehicle type {isAccessoryOnlySale ? "(optional)" : "*"}
+                  </Label>
                   <div className="relative mt-1">
                     <select
                       aria-invalid={!vehicle.type}
