@@ -13,6 +13,8 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -1038,7 +1040,8 @@ export default function AddJobPage() {
     make: string; model: string; year: string; licensePlate: string; vehicleType: string;
   }>>([]);
   const [selectedVehicleKey, setSelectedVehicleKey] = useState<string>("");
-  const [complimentarySelection, setComplimentarySelection] = useState("");
+  const [complimentarySelection, setComplimentarySelection] = useState<string[]>([]);
+  const [isComplimentaryPickerOpen, setIsComplimentaryPickerOpen] = useState(false);
 
   const form = useForm<JobCardFormValues>({
     resolver: zodResolver(jobCardSchema),
@@ -4176,41 +4179,95 @@ export default function AddJobPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div className="flex-1 space-y-1.5">
                     <label className="text-xs font-bold text-muted-foreground uppercase">Add complimentary items</label>
-                    <Select
-                      value={complimentarySelection}
-                      onValueChange={(value) => {
-                        const item = complimentaryServices.find(service => service.id === value);
-                        const currentItems = form.getValues("complimentaryItems") || [];
-                        if (item?.id && !currentItems.some((selected) => String(selected.id) === String(item.id))) {
-                          form.setValue(
-                            "complimentaryItems",
-                            [...currentItems, { id: item.id, name: item.name }],
-                            { shouldDirty: true, shouldValidate: true },
-                          );
-                        }
-                        setComplimentarySelection("");
-                      }}
-                    >
-                      <SelectTrigger className="h-11" data-testid="select-complimentary-item">
-                        <SelectValue placeholder="Choose an item to add" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {complimentaryServices.length > 0 ? (
-                          complimentaryServices.map(item => (
-                            <SelectItem
-                              key={item.id}
-                              value={item.id!}
-                              disabled={selectedComplimentaryIds.has(String(item.id))}
-                            >
-                              {item.name}
-                              {selectedComplimentaryIds.has(String(item.id)) ? " (already added)" : ""}
-                            </SelectItem>
-                          ))
-                        ) : (
-                          <SelectItem value="no-complimentary-items" disabled>No complimentary items in Masters</SelectItem>
-                        )}
-                      </SelectContent>
-                    </Select>
+                    <Popover open={isComplimentaryPickerOpen} onOpenChange={setIsComplimentaryPickerOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-11 w-full justify-between font-normal"
+                          data-testid="select-complimentary-item"
+                          aria-label="Choose complimentary items"
+                        >
+                          <span>
+                            {complimentarySelection.length > 0
+                              ? `${complimentarySelection.length} item${complimentarySelection.length === 1 ? "" : "s"} selected`
+                              : "Choose complimentary items"}
+                          </span>
+                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
+                        <div className="max-h-64 overflow-y-auto p-2">
+                          {complimentaryServices.length > 0 ? (
+                            complimentaryServices.map((item) => {
+                              const itemId = String(item.id);
+                              const alreadyAdded = selectedComplimentaryIds.has(itemId);
+                              const checked = alreadyAdded || complimentarySelection.includes(itemId);
+                              return (
+                                <label
+                                  key={itemId}
+                                  className={`flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm hover:bg-emerald-50 ${
+                                    alreadyAdded ? "cursor-not-allowed opacity-60" : ""
+                                  }`}
+                                >
+                                  <Checkbox
+                                    checked={checked}
+                                    disabled={alreadyAdded}
+                                    onCheckedChange={(value) => {
+                                      setComplimentarySelection((current) =>
+                                        value
+                                          ? current.includes(itemId) ? current : [...current, itemId]
+                                          : current.filter((selectedId) => selectedId !== itemId),
+                                      );
+                                    }}
+                                    aria-label={`Select ${item.name}`}
+                                  />
+                                  <span className="flex-1">{item.name}</span>
+                                  {alreadyAdded && (
+                                    <span className="text-xs text-muted-foreground">Already added</span>
+                                  )}
+                                </label>
+                              );
+                            })
+                          ) : (
+                            <p className="px-3 py-4 text-sm text-muted-foreground">
+                              No complimentary items in Masters.
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 border-t p-2">
+                          <span className="px-1 text-xs text-muted-foreground">
+                            {complimentarySelection.length} selected
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="bg-emerald-600 text-white hover:bg-emerald-700"
+                            disabled={complimentarySelection.length === 0}
+                            onClick={() => {
+                              const currentItems = form.getValues("complimentaryItems") || [];
+                              const currentIds = new Set(currentItems.map((item) => String(item.id)));
+                              const itemsToAdd = complimentaryServices
+                                .filter((item) =>
+                                  item.id &&
+                                  complimentarySelection.includes(String(item.id)) &&
+                                  !currentIds.has(String(item.id)),
+                                )
+                                .map((item) => ({ id: item.id!, name: item.name }));
+                              form.setValue(
+                                "complimentaryItems",
+                                [...currentItems, ...itemsToAdd],
+                                { shouldDirty: true, shouldValidate: true },
+                              );
+                              setComplimentarySelection([]);
+                              setIsComplimentaryPickerOpen(false);
+                            }}
+                          >
+                            Add selected
+                          </Button>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
                   </div>
                   {selectedComplimentaryItems.length > 0 && (
                     <Button
