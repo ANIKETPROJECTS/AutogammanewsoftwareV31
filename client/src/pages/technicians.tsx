@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Plus, Search, Wrench, Phone as PhoneIcon, Edit2, Trash2,
-  ChevronLeft, ChevronRight, IndianRupee, CalendarX, TrendingUp,
+  ChevronLeft, ChevronRight, IndianRupee, CalendarDays, CalendarX, TrendingUp,
   ArrowLeft, CheckCircle2, Clock, AlertCircle, ArrowUpRight, X,
   Users, ChevronDown, ChevronUp
 } from "lucide-react";
@@ -28,6 +28,13 @@ const HISTORY_PAGE_SIZE = 8;
 
 function formatCurrency(n: number) {
   return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+}
+
+function toLocalDateInputValue(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function StatusBadge({ status }: { status: "paid"|"partial"|"unpaid" }) {
@@ -419,6 +426,7 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
   const now = new Date();
   const [viewMonth, setViewMonth] = useState(now.getMonth() + 1);
   const [viewYear, setViewYear] = useState(now.getFullYear());
+  const salaryYears = Array.from({ length: now.getFullYear() - 1999 }, (_, index) => now.getFullYear() - index);
 
   const { data: salaryRecords = [] } = useQuery<TechnicianSalaryRecord[]>({
     queryKey: [`/api/technicians/${technician.id}/salary-records`],
@@ -430,14 +438,6 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
     queryKey: [`/api/technicians/${technician.id}/increments`],
   });
 
-  const goToPrevMonth = () => {
-    if (viewMonth === 1) { setViewMonth(12); setViewYear(y => y - 1); }
-    else setViewMonth(m => m - 1);
-  };
-  const goToNextMonth = () => {
-    if (viewMonth === 12) { setViewMonth(1); setViewYear(y => y + 1); }
-    else setViewMonth(m => m + 1);
-  };
   const isCurrentMonth = viewMonth === now.getMonth() + 1 && viewYear === now.getFullYear();
 
   const monthRecord = salaryRecords.find(r => r.month === viewMonth && r.year === viewYear) ?? null;
@@ -485,24 +485,73 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
         </div>
       </div>
 
-      {/* Month Navigator */}
-      <div className="flex items-center gap-4 border border-border/60 rounded-xl px-5 py-3 bg-muted/20">
-        <button onClick={goToPrevMonth} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
-          <ChevronLeft className="h-5 w-5 text-muted-foreground" />
-        </button>
-        <div className="flex-1 text-center">
-          <p className="font-bold text-lg text-foreground">{MONTHS[viewMonth - 1]} {viewYear}</p>
-          {isCurrentMonth && <p className="text-xs text-primary font-medium">Current Month</p>}
+      {/* Salary and attendance period */}
+      <section className="rounded-xl border border-border/60 bg-background p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <CalendarDays className="h-4 w-4 text-primary" />
+              Choose salary month
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Select the month you are recording, even if you are entering it later.
+            </p>
+          </div>
+          {isCurrentMonth && (
+            <span className="rounded-full bg-primary/10 px-3 py-1.5 text-sm font-semibold text-primary">
+              Current month
+            </span>
+          )}
         </div>
-        <button onClick={goToNextMonth} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
-          <ChevronRight className="h-5 w-5 text-muted-foreground" />
-        </button>
-      </div>
+        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <div className="space-y-1.5">
+            <Label htmlFor="salary-period-month">Month</Label>
+            <Select value={String(viewMonth)} onValueChange={(value) => setViewMonth(Number(value))}>
+              <SelectTrigger id="salary-period-month" data-testid="select-salary-month" className="h-10">
+                <SelectValue placeholder="Choose month" />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTHS.map((month, index) => (
+                  <SelectItem key={month} value={String(index + 1)}>{month}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="salary-period-year">Year</Label>
+            <Select value={String(viewYear)} onValueChange={(value) => setViewYear(Number(value))}>
+              <SelectTrigger id="salary-period-year" data-testid="select-salary-year" className="h-10">
+                <SelectValue placeholder="Choose year" />
+              </SelectTrigger>
+              <SelectContent>
+                {salaryYears.map((year) => (
+                  <SelectItem key={year} value={String(year)}>{year}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10"
+            onClick={() => {
+              setViewMonth(now.getMonth() + 1);
+              setViewYear(now.getFullYear());
+            }}
+            disabled={isCurrentMonth}
+          >
+            Go to current month
+          </Button>
+        </div>
+        <p className="mt-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
+          Selected period: <strong>{MONTHS[viewMonth - 1]} {viewYear}</strong>
+        </p>
+      </section>
 
       {/* Monthly Salary + Absences side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <MonthlySalaryCard technician={technician} record={monthRecord} month={viewMonth} year={viewYear} />
-        <MonthlyAbsencesCard technician={technician} absences={monthAbsences} month={viewMonth} year={viewYear} />
+        <MonthlyAbsencesCard key={`${viewYear}-${viewMonth}`} technician={technician} absences={monthAbsences} month={viewMonth} year={viewYear} />
       </div>
 
       {/* Salary History */}
@@ -521,12 +570,15 @@ function MonthlySalaryCard({ technician, record, month, year }: {
   const { toast } = useToast();
   const [showPayForm, setShowPayForm] = useState(false);
   const [payAmount, setPayAmount] = useState("");
-  const [payDate, setPayDate] = useState(new Date().toISOString().split("T")[0]);
+  const [payDate, setPayDate] = useState(() => toLocalDateInputValue(new Date()));
   const [payMethod, setPayMethod] = useState("Cash");
 
   const createMutation = useMutation({
     mutationFn: (data: any) => apiRequest("POST", `/api/technicians/${technician.id}/salary-records`, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [`/api/technicians/${technician.id}/salary-records`] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/technicians/${technician.id}/salary-records`] });
+      toast({ title: `Salary record created for ${MONTHS[month - 1]} ${year}` });
+    },
   });
 
   const updateMutation = useMutation({
@@ -559,7 +611,7 @@ function MonthlySalaryCard({ technician, record, month, year }: {
       <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-muted/20">
         <div className="flex items-center gap-2">
           <IndianRupee className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm font-semibold text-foreground">Salary — {MONTHS_SHORT[month-1]} {year}</span>
+          <span className="text-sm font-semibold text-foreground">Salary for {MONTHS[month - 1]} {year}</span>
         </div>
         {record && <StatusBadge status={record.paymentStatus} />}
       </div>
@@ -567,11 +619,16 @@ function MonthlySalaryCard({ technician, record, month, year }: {
       <div className="p-4 space-y-3">
         {!record ? (
           <div className="text-center py-4 space-y-3">
-            <p className="text-sm text-muted-foreground">No salary record for this month</p>
+            <div>
+              <p className="font-medium text-foreground">No record for {MONTHS[month - 1]} {year} yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">Create this month’s salary record to add payments.</p>
+            </div>
             <Button data-testid="button-create-record" size="sm" variant="outline"
               onClick={handleCreateRecord} disabled={createMutation.isPending}>
               <Plus className="h-3.5 w-3.5 mr-1" />
-              {createMutation.isPending ? "Creating..." : `Create Record (${formatCurrency(technician.monthlySalary ?? 0)})`}
+              {createMutation.isPending
+                ? "Creating..."
+                : `Create ${MONTHS_SHORT[month - 1]} ${year} record · ${formatCurrency(technician.monthlySalary ?? 0)}`}
             </Button>
           </div>
         ) : (
@@ -595,7 +652,7 @@ function MonthlySalaryCard({ technician, record, month, year }: {
               <div className="rounded-lg bg-muted/30 border border-border/40 divide-y divide-border/30">
                 {record.payments.map((p, i) => (
                   <div key={i} className="flex justify-between items-center px-3 py-1.5 text-xs">
-                    <span className="text-muted-foreground">{p.date} · {p.method}</span>
+                    <span className="text-muted-foreground">Paid {p.date} · {p.method}</span>
                     <span className="font-semibold text-foreground">{formatCurrency(p.amount)}</span>
                   </div>
                 ))}
@@ -612,7 +669,9 @@ function MonthlySalaryCard({ technician, record, month, year }: {
                   </Button>
                 ) : (
                   <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
-                    <p className="text-xs font-semibold text-primary">Record Payment · Balance: {formatCurrency(balance)}</p>
+                    <p className="text-xs font-semibold text-primary">
+                      Payment for {MONTHS[month - 1]} {year} · Balance: {formatCurrency(balance)}
+                    </p>
                     <div className="grid grid-cols-3 gap-2">
                       <div className="space-y-1">
                         <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount (₹)</Label>
@@ -620,7 +679,7 @@ function MonthlySalaryCard({ technician, record, month, year }: {
                           value={payAmount} onChange={e => setPayAmount(e.target.value)} />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">Date</Label>
+                        <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">Actual payment date</Label>
                         <Input data-testid="input-pay-date" className="h-8 text-sm" type="date" value={payDate} onChange={e => setPayDate(e.target.value)} />
                       </div>
                       <div className="space-y-1">
@@ -657,11 +716,14 @@ function MonthlyAbsencesCard({ technician, absences, month, year }: {
 }) {
   const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
+  const monthPrefix = `${year}-${String(month).padStart(2, "0")}`;
+  const monthStart = `${monthPrefix}-01`;
+  const monthEnd = `${monthPrefix}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
   const [date, setDate] = useState(() => {
     const now = new Date();
     return now.getMonth() + 1 === month && now.getFullYear() === year
-      ? now.toISOString().split("T")[0]
-      : `${year}-${String(month).padStart(2,"0")}-01`;
+      ? toLocalDateInputValue(now)
+      : monthStart;
   });
   const [reason, setReason] = useState("");
 
@@ -684,7 +746,7 @@ function MonthlyAbsencesCard({ technician, absences, month, year }: {
       <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-muted/20">
         <div className="flex items-center gap-2">
           <CalendarX className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm font-semibold text-foreground">Absences — {MONTHS_SHORT[month-1]} {year}</span>
+          <span className="text-sm font-semibold text-foreground">Absences — {MONTHS[month - 1]} {year}</span>
         </div>
         {absences.length > 0 && (
           <span className="text-xs font-semibold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">
@@ -695,7 +757,7 @@ function MonthlyAbsencesCard({ technician, absences, month, year }: {
 
       <div className="p-4 space-y-2">
         {absences.length === 0 && !showForm && (
-          <p className="text-sm text-muted-foreground text-center py-3">No absences this month</p>
+          <p className="text-sm text-muted-foreground text-center py-3">No absences recorded for {MONTHS[month - 1]}.</p>
         )}
 
         {absences.map(a => (
@@ -718,7 +780,15 @@ function MonthlyAbsencesCard({ technician, absences, month, year }: {
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">Date</Label>
-                <Input data-testid="input-absence-date" className="h-8 text-sm" type="date" value={date} onChange={e => setDate(e.target.value)} />
+                <Input
+                  data-testid="input-absence-date"
+                  className="h-8 text-sm"
+                  type="date"
+                  min={monthStart}
+                  max={monthEnd}
+                  value={date}
+                  onChange={e => setDate(e.target.value)}
+                />
               </div>
               <div className="space-y-1">
                 <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">Reason (optional)</Label>
@@ -727,7 +797,8 @@ function MonthlyAbsencesCard({ technician, absences, month, year }: {
             </div>
             <div className="flex gap-2">
               <Button data-testid="button-confirm-absence" size="sm" className="bg-primary hover:bg-primary/90"
-                onClick={() => createMutation.mutate({ date, reason })} disabled={createMutation.isPending}>
+                onClick={() => createMutation.mutate({ date, reason })}
+                disabled={createMutation.isPending || !date.startsWith(`${monthPrefix}-`)}>
                 {createMutation.isPending ? "Saving..." : "Mark Absent"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setShowForm(false)}>Cancel</Button>
@@ -782,7 +853,7 @@ function SalaryHistorySection({ technician, records }: { technician: Technician;
 
       {records.length === 0 ? (
         <div className="rounded-xl border border-border/60 px-4 py-8 text-center text-muted-foreground text-sm">
-          No salary records yet. Navigate to a month and create the first record.
+          No salary records yet. Choose a month and year above to create the first record.
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-border/60 px-4 py-6 text-center text-muted-foreground text-sm">
