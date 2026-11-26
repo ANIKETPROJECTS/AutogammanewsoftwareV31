@@ -15,6 +15,7 @@ import {
   insertJobCardSchema,
   insertTicketSchema,
   insertWhatsAppInquirySchema,
+  insertExpenseSchema,
   paymentEntrySchema,
   insertQuotationSchema,
   whatsappInquirySchema,
@@ -2826,21 +2827,23 @@ app.use((req, res, next) => {
   app.post("/api/expenses", async (req, res) => {
     if (!(req.session as any).userId) return res.sendStatus(401);
     try {
-      const expense = await storage.createExpense(req.body);
+      const input = insertExpenseSchema.parse(req.body);
+      const expense = await storage.createExpense(input);
       res.status(201).json(expense);
     } catch (error: any) {
-      res.status(400).json({ message: error.message || "Invalid input" });
+      res.status(400).json({ message: error instanceof z.ZodError ? error.issues[0]?.message : error.message || "Invalid input" });
     }
   });
 
   app.patch("/api/expenses/:id", async (req, res) => {
     if (!(req.session as any).userId) return res.sendStatus(401);
     try {
-      const expense = await storage.updateExpense(req.params.id, req.body);
+      const input = insertExpenseSchema.partial().parse(req.body);
+      const expense = await storage.updateExpense(req.params.id, input);
       if (!expense) return res.status(404).json({ message: "Expense not found" });
       res.json(expense);
     } catch (error: any) {
-      res.status(400).json({ message: error.message || "Invalid input" });
+      res.status(400).json({ message: error instanceof z.ZodError ? error.issues[0]?.message : error.message || "Invalid input" });
     }
   });
 

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Expense } from "@shared/schema";
+import { Expense, ExpenseBusiness } from "@shared/schema";
 import { useState, useMemo, type ReactNode } from "react";
 import {
   IndianRupee,
@@ -137,6 +137,7 @@ function ExpenseForm({ onClose, initialData }: { onClose: () => void; initialDat
   const [details, setDetails] = useState(initialData?.details || "");
   const [price, setPrice] = useState(initialData?.price?.toString() || "");
   const [date, setDate] = useState(initialData?.date || today);
+  const [business, setBusiness] = useState<ExpenseBusiness | "">(initialData?.business || "");
   const [paymentMode, setPaymentMode] = useState(initialData?.paymentMode || "");
 
   const mutation = useMutation({
@@ -176,11 +177,16 @@ function ExpenseForm({ onClose, initialData }: { onClose: () => void; initialDat
       toast({ title: "Date required", variant: "destructive" });
       return;
     }
+    if (!business) {
+      toast({ title: "Business required", description: "Choose Auto Gamma, AGNX, or Unassigned.", variant: "destructive" });
+      return;
+    }
     mutation.mutate({
       name: name.trim(),
       details: details.trim(),
       price: parseFloat(price),
       date,
+      business,
       paymentMode,
     });
   };
@@ -206,6 +212,20 @@ function ExpenseForm({ onClose, initialData }: { onClose: () => void; initialDat
         </div>
       </div>
       <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <Label>Business *</Label>
+          <Select value={business || "__none__"} onValueChange={value => setBusiness(value === "__none__" ? "" : value as ExpenseBusiness)}>
+            <SelectTrigger data-testid="select-expense-business" className="h-9">
+              <SelectValue placeholder="Choose a business" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">Choose a business</SelectItem>
+              <SelectItem value="Auto Gamma">Auto Gamma</SelectItem>
+              <SelectItem value="AGNX">AGNX</SelectItem>
+              <SelectItem value="Unassigned">Unassigned / Shared</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div className="space-y-1.5">
           <Label>Mode of Payment</Label>
           <Select value={paymentMode || "__none__"} onValueChange={v => setPaymentMode(v === "__none__" ? "" : v)}>
@@ -247,6 +267,12 @@ function ExpenseViewDialog({ expense, onClose }: { expense: Expense; onClose: ()
       <div>
         <p className="text-xs font-bold uppercase text-slate-400 mb-1">Expense Name</p>
         <p className="text-sm font-semibold text-slate-800">{expense.name}</p>
+      </div>
+      <div>
+        <p className="text-xs font-bold uppercase text-slate-400 mb-1">Business</p>
+        <Badge variant="secondary" className={expense.business === "Unassigned" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-700"}>
+          {expense.business || "Unassigned"}
+        </Badge>
       </div>
       {expense.paymentMode && (
         <div>
@@ -322,7 +348,8 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
       const q = searchQuery.toLowerCase();
       list = list.filter(e =>
         e.name.toLowerCase().includes(q) ||
-        (e.details || "").toLowerCase().includes(q)
+          (e.details || "").toLowerCase().includes(q) ||
+          (e.business || "Unassigned").toLowerCase().includes(q)
       );
     }
     if (fromDate) list = list.filter(e => (e.date || "") >= fromDate);
@@ -397,7 +424,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
           <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Search by name or details..."
+              placeholder="Search by name, details, or business..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 h-9"
@@ -466,6 +493,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
                 <TableRow className="bg-slate-50">
                   <TableHead className="font-bold text-slate-700">Date</TableHead>
                   <TableHead className="font-bold text-slate-700">Expense Name</TableHead>
+                  <TableHead className="font-bold text-slate-700">Business</TableHead>
                   <TableHead className="font-bold text-slate-700">Payment Mode</TableHead>
                   <TableHead className="font-bold text-slate-700">Details</TableHead>
                   <TableHead className="font-bold text-slate-700 text-right">Amount</TableHead>
@@ -477,6 +505,11 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
                   <TableRow key={expense.id} className="hover:bg-slate-50/60" data-testid={`expense-row-${expense.id}`}>
                     <TableCell className="text-sm text-slate-600 whitespace-nowrap">{formatDate(expense.date)}</TableCell>
                     <TableCell className="font-semibold text-slate-800">{expense.name}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className={expense.business === "Unassigned" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-700"}>
+                        {expense.business || "Unassigned"}
+                      </Badge>
+                    </TableCell>
                     <TableCell>
                       <PaymentModeBadge mode={expense.paymentMode} />
                     </TableCell>

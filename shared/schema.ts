@@ -160,19 +160,25 @@ export const insertAccessoryMasterSchema = accessoryMasterSchema.omit({ id: true
 export type InsertAccessoryMaster = z.infer<typeof insertAccessoryMasterSchema>;
 
 // Expense Schemas
+export const expenseBusinessSchema = z.enum(["Auto Gamma", "AGNX", "Unassigned"]);
+export type ExpenseBusiness = z.infer<typeof expenseBusinessSchema>;
+
 export const expenseSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1),
   details: z.string().optional().default(""),
   price: z.coerce.number().min(0),
   date: z.string(),
+  business: expenseBusinessSchema.optional().default("Unassigned"),
   category: z.string().optional().default(""),
   paymentMode: z.string().optional().default(""),
   createdAt: z.string().default(() => new Date().toISOString()),
 });
 
 export type Expense = z.infer<typeof expenseSchema>;
-export const insertExpenseSchema = expenseSchema.omit({ id: true, createdAt: true });
+export const insertExpenseSchema = expenseSchema.omit({ id: true, createdAt: true }).extend({
+  business: expenseBusinessSchema,
+});
 export type InsertExpense = z.infer<typeof insertExpenseSchema>;
 
 // Technician Schemas

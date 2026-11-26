@@ -15,3 +15,4 @@
 - [PPF roll tracking](ppf-roll-tracking.md) — preserve each roll’s stable ID and use it to show that roll’s stock and job-card usage.
 - [Invoice mark-as-paid behavior](invoice-mark-as-paid.md) — payment status follows entered amounts only; the checkbox must never invent payments or fill balances.
 - [MongoDB seed account index](mongodb-seed-account-index.md) — external user collections may enforce unique mobile numbers even when app seed accounts omit that field.
+- [Business analytics attribution](business-analytics-attribution.md) — keep costs and activity without a verified business tag unassigned or global; do not fabricate business splits.
