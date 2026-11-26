@@ -1,0 +1,22 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap");
+
+:root {
+  --font-body: "DM Sans", sans-serif;
+  --font-display: "Outfit", sans-serif;
+  --background: 0 0% 98%;
+  --foreground: 220 13% 18%;
+  --primary: 354 70% 50%;
+  --primary-foreground: 0 0% 100%;
+  --muted: 210 20% 96%;
+  --muted-foreground: 220 10% 45%;
+  --border: 220 13% 90%;
+  --card: 0 0% 100%;
+  --card-foreground: 220 13% 18%;
+  --radius: 0.75rem;
+}
+
+body {
+  font-family: var(--font-body);
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}

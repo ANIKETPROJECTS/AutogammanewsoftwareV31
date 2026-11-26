@@ -97,7 +97,7 @@ import VendorManagementPage from "@/pages/vendor-management";
 import ExpensesPage from "@/pages/expenses";
 import AnalyticsPage from "@/pages/analytics";
 import WarrantyPage from "@/pages/warranty";
-import ResellPage from "@/pages/resell";
+import ResellPage from "@/pages/resell-management";
 import EmployeeLoansPage, { EmployeeLoanDetailsPage } from "@/pages/employee-loans";
 import PosPage from "@/pages/pos";
 

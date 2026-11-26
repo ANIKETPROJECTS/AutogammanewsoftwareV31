@@ -21,6 +21,8 @@ import {
   whatsappInquirySchema,
   purchaseItemSchema,
   isAccessoryOnlyJobCard,
+  resellOrderSchema,
+  type ResellOrder,
 } from "@shared/schema";
 import session from "express-session";
 import { connectDB } from "./db";
@@ -33,6 +35,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInvoicePdf } from "./invoice-pdf";
 import { purchaseItemsNeedMasterSync } from "@shared/vendor-purchase-cost";
+import { getResellStockChanges, type ResellStockChange } from "@shared/resell-inventory";
 import {
   getItemSellCost,
   getVendorItemPurchaseCost,
@@ -86,6 +89,97 @@ function getErrorDiagnostics(error: any) {
     causeCode: cause?.code,
     causeMessage: cause?.message,
   };
+}
+
+class ResellRequestError extends Error {
+  constructor(message: string, readonly status: number = 400) {
+    super(message);
+    this.name = "ResellRequestError";
+  }
+}
+
+function validateResellSale(order: ResellOrder) {
+  if (!order.buyerName.trim()) throw new ResellRequestError("Buyer name is required");
+  if (!order.date) throw new ResellRequestError("Date is required");
+  if (order.totalAmount <= 0) throw new ResellRequestError("Sale amount must be greater than 0");
+  if (order.itemType === "Accessory") {
+    if (!order.accessoryId) throw new ResellRequestError("Please select an accessory");
+    if (!Number.isInteger(order.quantity) || order.quantity <= 0) {
+      throw new ResellRequestError("Accessory quantity must be a positive whole number");
+    }
+  } else {
+    if (!order.ppfBrandId || !order.ppfRollId) throw new ResellRequestError("Please select a PPF brand and roll");
+    if (!Number.isFinite(order.sqft) || order.sqft <= 0) throw new ResellRequestError("PPF quantity must be greater than 0");
+  }
+}
+
+/**
+ * Applies a positive quantity as stock to deduct, and a negative quantity as stock to return.
+ * Conditional MongoDB updates prevent two simultaneous sales from overselling the same stock.
+ */
+async function changeResellInventory(change: ResellStockChange) {
+  if (!change.quantityToDeduct) return;
+  const returningStock = change.quantityToDeduct < 0;
+  const amount = Math.abs(change.quantityToDeduct);
+  if (!change.inventoryId) throw new ResellRequestError("The sale is missing its inventory reference", 409);
+
+  if (change.itemType === "Accessory") {
+    const filter: Record<string, any> = { _id: change.inventoryId };
+    if (!returningStock) filter.quantity = { $gte: amount };
+    const updated = await AccessoryMasterModel.findOneAndUpdate(
+      filter,
+      { $inc: { quantity: returningStock ? amount : -amount } },
+      { new: true },
+    );
+    if (updated) return;
+    const accessory = change.inventoryId
+      ? await AccessoryMasterModel.findById(change.inventoryId).select("quantity")
+      : null;
+    if (!accessory) throw new ResellRequestError("Accessory inventory item was not found", 404);
+    throw new ResellRequestError(`Insufficient stock. Available: ${accessory.quantity} pcs`);
+  }
+
+  const filter: Record<string, any> = {
+    _id: change.inventoryId,
+    rolls: { $elemMatch: { _id: change.rollId, ...(returningStock ? {} : { stock: { $gte: amount } }) } },
+  };
+  const updated = await PPFMasterModel.findOneAndUpdate(
+    filter,
+    { $inc: { "rolls.$.stock": returningStock ? amount : -amount } },
+    { new: true },
+  );
+  if (updated) return;
+
+  const ppf = change.inventoryId ? await PPFMasterModel.findById(change.inventoryId).select("rolls") : null;
+  if (!ppf) throw new ResellRequestError("PPF brand was not found", 404);
+  const roll = (ppf.rolls as any[]).find(candidate => String(candidate._id || candidate.id) === change.rollId);
+  if (!roll) throw new ResellRequestError("PPF roll was not found", 404);
+  throw new ResellRequestError(`Insufficient stock. Available: ${roll.stock} sqft`);
+}
+
+async function rollbackResellStockChanges(changes: ResellStockChange[]) {
+  for (const change of [...changes].reverse()) {
+    await changeResellInventory({ ...change, quantityToDeduct: -change.quantityToDeduct });
+  }
+}
+
+async function applyResellStockChanges(changes: ResellStockChange[]) {
+  const applied: ResellStockChange[] = [];
+  try {
+    for (const change of changes) {
+      await changeResellInventory(change);
+      applied.push(change);
+    }
+    return applied;
+  } catch (error) {
+    try {
+      await rollbackResellStockChanges(applied);
+    } catch (rollbackError) {
+      console.error("Failed to roll back a partial resell inventory update", rollbackError);
+      throw new ResellRequestError("Inventory could not be safely updated. Please contact an administrator before retrying.", 500);
+    }
+    throw error;
+  }
 }
 
 async function createSeedUserIfPossible(email: string, password: string): Promise<boolean> {
@@ -3070,73 +3164,127 @@ app.use((req, res, next) => {
   });
 
   app.post("/api/resell", async (req, res) => {
+    let appliedStockChanges: ResellStockChange[] = [];
     try {
-      const body = req.body;
-
-      if (!body.buyerName?.trim()) return res.status(400).json({ message: "Buyer name is required" });
-      if (!body.date) return res.status(400).json({ message: "Date is required" });
-      if (!body.itemType) return res.status(400).json({ message: "Item type is required" });
-      if ((body.unitPrice ?? 0) < 0) return res.status(400).json({ message: "Unit price must be 0 or more" });
-
-      if (body.itemType === "Accessory") {
-        if (!body.accessoryId) return res.status(400).json({ message: "Please select an accessory" });
-        const qty = Number(body.quantity);
-        if (!qty || qty <= 0) return res.status(400).json({ message: "Quantity must be greater than 0" });
-
-        const acc = await AccessoryMasterModel.findById(body.accessoryId);
-        if (!acc) return res.status(404).json({ message: "Accessory not found" });
-        if (acc.quantity < qty) {
-          return res.status(400).json({ message: `Insufficient stock. Available: ${acc.quantity} pcs` });
-        }
-        acc.quantity -= qty;
-        await acc.save();
-
-      } else if (body.itemType === "PPF") {
-        if (!body.ppfBrandId) return res.status(400).json({ message: "Please select a PPF brand" });
-        if (!body.ppfRollId) return res.status(400).json({ message: "Please select a PPF roll" });
-        const sqft = Number(body.sqft);
-        if (!sqft || sqft <= 0) return res.status(400).json({ message: "Sqft must be greater than 0" });
-
-        const ppf = await PPFMasterModel.findById(body.ppfBrandId);
-        if (!ppf) return res.status(404).json({ message: "PPF brand not found" });
-        const roll = (ppf.rolls as any[]).find((r: any) => r._id.toString() === body.ppfRollId);
-        if (!roll) return res.status(404).json({ message: "PPF roll not found" });
-        if (roll.stock < sqft) {
-          return res.status(400).json({ message: `Insufficient stock. Available: ${roll.stock} sqft` });
-        }
-        roll.stock -= sqft;
-        ppf.markModified("rolls");
-        await ppf.save();
-      } else {
-        return res.status(400).json({ message: "Invalid item type" });
+      const parsed = resellOrderSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid resell sale details" });
       }
+      const sale = parsed.data;
+      validateResellSale(sale);
 
-      const count = await ResellOrderModel.countDocuments();
-      const invoiceNo = `RS-${String(count + 1).padStart(4, "0")}`;
-      const order = await storage.createResellOrder({ ...body, invoiceNo });
+      const gstPercentage = sale.gstType === "None" ? 0 : Number(sale.gstPercentage) || 0;
+      const gstAmount = Math.round(sale.totalAmount * gstPercentage / 100);
+      const normalizedSale: ResellOrder = {
+        ...sale,
+        gstPercentage,
+        gstAmount,
+        grandTotal: sale.totalAmount + gstAmount,
+      };
+
+      appliedStockChanges = await applyResellStockChanges(getResellStockChanges(null, normalizedSale));
+
+      const previousInvoices = await ResellOrderModel.find({ invoiceNo: /^RS-\d+$/ }).select("invoiceNo").lean();
+      const highestInvoiceNumber = previousInvoices.reduce((highest, order) => {
+        const number = Number(String(order.invoiceNo).replace(/^RS-/, ""));
+        return Number.isFinite(number) ? Math.max(highest, number) : highest;
+      }, 0);
+      const invoiceNo = `RS-${String(highestInvoiceNumber + 1).padStart(4, "0")}`;
+      const order = await storage.createResellOrder({ ...normalizedSale, invoiceNo });
+      appliedStockChanges = [];
       res.status(201).json(order);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      if (appliedStockChanges.length) {
+        try {
+          await rollbackResellStockChanges(appliedStockChanges);
+        } catch (rollbackError) {
+          console.error("Failed to restore inventory after resell sale creation failed", rollbackError);
+          return res.status(500).json({ message: "The sale could not be saved and inventory could not be restored. Please contact an administrator before retrying." });
+        }
+      }
+      const status = e instanceof ResellRequestError ? e.status : 500;
+      res.status(status).json({ message: e.message || "Failed to create resell sale" });
     }
   });
 
   app.patch("/api/resell/:id", async (req, res) => {
+    let appliedStockChanges: ResellStockChange[] = [];
     try {
-      const order = await storage.updateResellOrder(req.params.id, req.body);
-      if (!order) return res.status(404).json({ message: "Resell order not found" });
+      const existingDoc = await ResellOrderModel.findById(req.params.id);
+      if (!existingDoc) return res.status(404).json({ message: "Resell order not found" });
+
+      const existing = { ...existingDoc.toObject(), id: existingDoc._id.toString() } as ResellOrder;
+      const merged = {
+        ...existing,
+        ...req.body,
+        id: existing.id,
+        createdAt: existing.createdAt,
+        invoiceNo: existing.invoiceNo,
+        itemType: existing.itemType,
+        accessoryId: existing.accessoryId,
+        accessoryName: existing.accessoryName,
+        accessoryCategory: existing.accessoryCategory,
+        ppfBrandId: existing.ppfBrandId,
+        ppfBrandName: existing.ppfBrandName,
+        ppfRollId: existing.ppfRollId,
+        ppfRollName: existing.ppfRollName,
+      };
+      const parsed = resellOrderSchema.safeParse(merged);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid resell sale details" });
+      }
+      const updatedSale: ResellOrder = parsed.data;
+      validateResellSale(updatedSale);
+      appliedStockChanges = await applyResellStockChanges(getResellStockChanges(existing, updatedSale));
+
+      const gstPercentage = updatedSale.gstType === "None" ? 0 : Number(updatedSale.gstPercentage) || 0;
+      const gstAmount = Math.round(updatedSale.totalAmount * gstPercentage / 100);
+      const { id: _id, createdAt: _createdAt, ...updates } = {
+        ...updatedSale,
+        gstPercentage,
+        gstAmount,
+        grandTotal: updatedSale.totalAmount + gstAmount,
+      };
+      const order = await storage.updateResellOrder(req.params.id, updates);
+      if (!order) throw new ResellRequestError("Resell order not found", 404);
+      appliedStockChanges = [];
       res.json(order);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      if (appliedStockChanges.length) {
+        try {
+          await rollbackResellStockChanges(appliedStockChanges);
+        } catch (rollbackError) {
+          console.error("Failed to restore inventory after resell sale update failed", rollbackError);
+          return res.status(500).json({ message: "The sale could not be updated and inventory could not be restored. Please contact an administrator before retrying." });
+        }
+      }
+      const status = e instanceof ResellRequestError ? e.status : 500;
+      res.status(status).json({ message: e.message || "Failed to update resell sale" });
     }
   });
 
   app.delete("/api/resell/:id", async (req, res) => {
+    let appliedStockChanges: ResellStockChange[] = [];
     try {
+      const existingDoc = await ResellOrderModel.findById(req.params.id);
+      if (!existingDoc) return res.status(404).json({ message: "Resell order not found" });
+      const order = { ...existingDoc.toObject(), id: existingDoc._id.toString() } as ResellOrder;
+      appliedStockChanges = await applyResellStockChanges(getResellStockChanges(order, null));
       const ok = await storage.deleteResellOrder(req.params.id);
-      if (!ok) return res.status(404).json({ message: "Resell order not found" });
+      if (!ok) throw new ResellRequestError("Resell order not found", 404);
+      appliedStockChanges = [];
       res.json({ message: "Deleted" });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      if (appliedStockChanges.length) {
+        try {
+          await rollbackResellStockChanges(appliedStockChanges);
+        } catch (rollbackError) {
+          console.error("Failed to restore inventory after resell sale deletion failed", rollbackError);
+          return res.status(500).json({ message: "The sale could not be deleted and inventory could not be returned. Please contact an administrator before retrying." });
+        }
+      }
+      const status = e instanceof ResellRequestError ? e.status : 500;
+      res.status(status).json({ message: e.message || "Failed to delete resell sale" });
     }
   });
 

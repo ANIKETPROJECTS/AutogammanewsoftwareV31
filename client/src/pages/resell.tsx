@@ -10,9 +10,10 @@ import { HsnCombobox } from "@/components/ui/hsn-combobox";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import {
   ShoppingCart, Plus, Search, Package, Layers, ChevronLeft, ChevronRight,
-  Trash2, X, AlertTriangle, IndianRupee, Pencil, FileText, Printer, Download
+  Trash2, X, AlertTriangle, IndianRupee, Pencil, FileText, Printer, Download,
+  Users, CalendarDays, ReceiptText, ArrowUpRight
 } from "lucide-react";
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -23,6 +24,16 @@ import html2canvas from "html2canvas";
 const PAYMENT_MODES = [...PAYMENT_METHODS, "Cheque", "Credit"];
 const GST_RATES = [0, 5, 12, 18, 28];
 const PAGE_SIZE = 10;
+
+export interface ResellBuyerProfile {
+  key: string;
+  name: string;
+  phone: string;
+  gstin: string;
+  sales: ResellOrder[];
+  totalValue: number;
+  lastSale: string;
+}
 
 const BUSINESS_INFO = {
   name: "Auto Gamma",
@@ -82,7 +93,7 @@ function Pagination({ page, total, pageSize, onChange }: {
 }
 
 // ── INVENTORY OVERVIEW ───────────────────────────────────────────────────────
-function InventoryOverview({ accessories, ppfs }: { accessories: AccessoryMaster[]; ppfs: PPFMaster[] }) {
+export function InventoryOverview({ accessories, ppfs }: { accessories: AccessoryMaster[]; ppfs: PPFMaster[] }) {
   const [showAccDetails, setShowAccDetails] = useState(false);
   const [showPPFDetails, setShowPPFDetails] = useState(false);
 
@@ -323,9 +334,11 @@ function GstSection({
 }
 
 // ── CREATE RESELL DIALOG ──────────────────────────────────────────────────────
-function CreateResellDialog({ open, onClose, accessories, ppfs }: {
+export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, prefillBuyer }: {
   open: boolean; onClose: () => void;
   accessories: AccessoryMaster[]; ppfs: PPFMaster[];
+  buyers: ResellBuyerProfile[];
+  prefillBuyer?: ResellBuyerProfile | null;
 }) {
   const { toast } = useToast();
   const [itemType, setItemType] = useState<"Accessory" | "PPF">("Accessory");
@@ -333,6 +346,7 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [buyerGstin, setBuyerGstin] = useState("");
+  const [buyerMenuOpen, setBuyerMenuOpen] = useState(false);
 
   const [selectedAccessoryId, setSelectedAccessoryId] = useState("");
   const [quantity, setQuantity] = useState("");
@@ -353,6 +367,23 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
   const selectedAccessory = accessories.find(a => a.id === selectedAccessoryId);
   const selectedBrand = ppfs.find(p => p.id === selectedBrandId);
   const selectedRoll = selectedRollId ? selectedBrand?.rolls?.find(r => r.id === selectedRollId) : undefined;
+  const matchingBuyers = buyers
+    .filter(buyer => {
+      const query = buyerName.trim().toLowerCase();
+      if (!query) return true;
+      const digitQuery = query.replace(/\D/g, "");
+      return buyer.name.toLowerCase().includes(query)
+        || (digitQuery.length >= 3 && buyer.phone.replace(/\D/g, "").includes(digitQuery))
+        || buyer.gstin.toLowerCase().includes(query);
+    })
+    .slice(0, 5);
+
+  useEffect(() => {
+    if (!open || !prefillBuyer) return;
+    setBuyerName(prefillBuyer.name);
+    setBuyerPhone(prefillBuyer.phone);
+    setBuyerGstin(prefillBuyer.gstin);
+  }, [open, prefillBuyer?.key]);
 
   const qty = parseFloat(quantity) || 0;
   const sqftVal = parseFloat(sqft) || 0;
@@ -397,6 +428,7 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
   const resetForm = () => {
     setItemType("Accessory"); setDate(new Date().toISOString().split("T")[0]);
     setBuyerName(""); setBuyerPhone(""); setBuyerGstin("");
+    setBuyerMenuOpen(false);
     setSelectedAccessoryId(""); setQuantity("");
     setSelectedBrandId(""); setSelectedRollId(""); setSqft("");
     setUnitPrice(""); setTotalAmount(""); setPaymentMode("Cash"); setNotes("");
@@ -458,17 +490,32 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
     }
   };
 
+  const selectBuyer = (buyer: ResellBuyerProfile) => {
+    setBuyerName(buyer.name);
+    setBuyerPhone(buyer.phone);
+    setBuyerGstin(buyer.gstin);
+    setBuyerMenuOpen(false);
+  };
+
+  if (!open) return null;
+
   return (
-    <Dialog open={open} onOpenChange={o => { if (!o) { onClose(); resetForm(); } }}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+    <section id="resell-sale-form" className="rounded-2xl border border-red-100 bg-white shadow-sm overflow-hidden">
+        <div className="flex items-start justify-between gap-4 border-b border-border/50 bg-red-50/50 px-5 py-4 sm:px-6">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
             <ShoppingCart className="h-4 w-4 text-primary" />
             New Resell Sale
-          </DialogTitle>
-        </DialogHeader>
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">Select a previous buyer or enter a new store. Details are saved with the sale for next time.</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon" aria-label="Close sale form"
+            onClick={() => { onClose(); resetForm(); }}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
 
-        <div className="space-y-4 py-1">
+        <div className="space-y-5 p-5 sm:p-6">
           {/* Item Type */}
           <div className="space-y-1.5">
             <Label>Item Type <span className="text-destructive">*</span></Label>
@@ -504,8 +551,32 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
 
           <div className="space-y-1.5">
             <Label>Buyer Name / Company <span className="text-destructive">*</span></Label>
-            <Input data-testid="input-buyer-name" placeholder="Company or supplier name" value={buyerName}
-              onChange={e => setBuyerName(e.target.value)} />
+            <div className="relative">
+              <Input data-testid="input-buyer-name" placeholder="Search existing buyer or enter a new company"
+                value={buyerName} autoComplete="off"
+                onFocus={() => setBuyerMenuOpen(true)}
+                onBlur={() => setBuyerMenuOpen(false)}
+                onChange={e => { setBuyerName(e.target.value); setBuyerMenuOpen(true); }} />
+              {buyerMenuOpen && matchingBuyers.length > 0 && (
+                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-white p-1 shadow-lg">
+                  {matchingBuyers.map(buyer => (
+                    <button key={buyer.key} type="button"
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={() => selectBuyer(buyer)}
+                      className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left hover:bg-muted/60">
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{buyer.name}</span>
+                        <span className="block text-xs text-muted-foreground">{buyer.phone || "No phone recorded"} · {buyer.sales.length} sale{buyer.sales.length === 1 ? "" : "s"}</span>
+                      </span>
+                      <span className="ml-3 whitespace-nowrap text-xs font-semibold text-emerald-700">{formatCurrency(buyer.totalValue)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {buyerName.trim() && !matchingBuyers.some(buyer => buyer.name.toLowerCase() === buyerName.trim().toLowerCase()) && (
+              <p className="text-xs text-muted-foreground">New buyer — their details will be available to reuse after this sale is saved.</p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -519,21 +590,20 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
             <>
               <div className="space-y-1.5">
                 <Label>Select Accessory <span className="text-destructive">*</span></Label>
-                <Select value={selectedAccessoryId} onValueChange={handleAccessorySelect}>
-                  <SelectTrigger data-testid="select-accessory">
-                    <SelectValue placeholder="Choose an accessory…" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {accessories.length === 0 && (
-                      <SelectItem value="_none" disabled>No accessories in inventory</SelectItem>
-                    )}
-                    {accessories.map(a => (
-                      <SelectItem key={a.id} value={a.id!} disabled={a.quantity === 0}>
-                        {a.name} ({a.category}) — {a.quantity} pcs
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  data-testid="select-accessory"
+                  value={selectedAccessoryId}
+                  onValueChange={handleAccessorySelect}
+                  placeholder="Choose an accessory…"
+                  searchPlaceholder="Search accessory or category…"
+                  options={accessories.filter(a => a.quantity > 0).map(a => ({
+                    value: a.id!,
+                    label: `${a.name} (${a.category}) — ${a.quantity} pcs`,
+                  }))}
+                />
+                {accessories.every(accessory => accessory.quantity <= 0) && (
+                  <p className="text-xs text-muted-foreground">No accessories are currently in stock.</p>
+                )}
                 {selectedAccessory && (
                   <p className="text-xs text-muted-foreground">
                     Available: <span className={`font-semibold ${selectedAccessory.quantity <= 5 ? "text-amber-600" : "text-emerald-600"}`}>
@@ -574,19 +644,16 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
             <>
               <div className="space-y-1.5">
                 <Label>PPF Brand <span className="text-destructive">*</span></Label>
-                <Select value={selectedBrandId} onValueChange={handleBrandSelect}>
-                  <SelectTrigger data-testid="select-ppf-brand">
-                    <SelectValue placeholder="Select brand…" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ppfs.length === 0 && <SelectItem value="_none" disabled>No PPF brands found</SelectItem>}
-                    {ppfs.map(p => (
-                      <SelectItem key={p.id} value={p.id!}>
-                        {p.name} ({p.rolls?.length ?? 0} rolls)
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  data-testid="select-ppf-brand"
+                  value={selectedBrandId}
+                  onValueChange={handleBrandSelect}
+                  placeholder="Select brand…"
+                  searchPlaceholder="Search PPF brand…"
+                  options={ppfs.filter(brand => (brand.rolls ?? []).some(roll => roll.stock > 0))
+                    .map(brand => ({ value: brand.id!, label: `${brand.name} (${brand.rolls?.length ?? 0} rolls)` }))}
+                />
+                {ppfs.length === 0 && <p className="text-xs text-muted-foreground">No PPF brands found in inventory.</p>}
               </div>
 
               {selectedBrandId && (
@@ -663,18 +730,20 @@ function CreateResellDialog({ open, onClose, accessories, ppfs }: {
             <Input data-testid="input-notes" placeholder="Any additional notes…" value={notes} onChange={e => setNotes(e.target.value)} />
           </div>
 
-          <Button data-testid="button-create-resell" onClick={handleSubmit} disabled={mutation.isPending}
-            className="w-full bg-primary hover:bg-primary/90">
-            {mutation.isPending ? "Creating entry…" : "Create Resell Sale"}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 border-t border-border/40 pt-4 sm:flex-row sm:justify-end">
+            <Button variant="outline" type="button" onClick={() => { onClose(); resetForm(); }}>Cancel</Button>
+            <Button data-testid="button-create-resell" onClick={handleSubmit} disabled={mutation.isPending}
+              className="bg-primary hover:bg-primary/90">
+              {mutation.isPending ? "Saving sale…" : "Save Resell Sale"}
+            </Button>
+          </div>
         </div>
-      </DialogContent>
-    </Dialog>
+    </section>
   );
 }
 
 // ── EDIT RESELL DIALOG ────────────────────────────────────────────────────────
-function EditResellDialog({ order, onClose }: { order: ResellOrder | null; onClose: () => void }) {
+export function EditResellDialog({ order, onClose }: { order: ResellOrder | null; onClose: () => void }) {
   const { toast } = useToast();
   const [date, setDate] = useState(order?.date ?? "");
   const [buyerName, setBuyerName] = useState(order?.buyerName ?? "");
@@ -706,6 +775,8 @@ function EditResellDialog({ order, onClose }: { order: ResellOrder | null; onClo
     mutationFn: (data: any) => apiRequest("PATCH", `/api/resell/${order?.id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/resell"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/masters/accessories"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/masters/ppf"] });
       toast({ title: "Resell entry updated successfully" });
       onClose();
     },
@@ -1014,7 +1085,7 @@ function ResellPrintableInvoice({ order }: { order: ResellOrder }) {
 }
 
 // ── RESELL INVOICE DIALOG ─────────────────────────────────────────────────────
-function ResellInvoiceDialog({ order, onClose }: { order: ResellOrder | null; onClose: () => void }) {
+export function ResellInvoiceDialog({ order, onClose }: { order: ResellOrder | null; onClose: () => void }) {
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -1366,11 +1437,12 @@ export default function ResellPage() {
         </div>
       </div>
 
-      <CreateResellDialog
+      <CreateResellForm
         open={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
         accessories={accessories}
         ppfs={ppfs}
+        buyers={[]}
       />
 
       <EditResellDialog
