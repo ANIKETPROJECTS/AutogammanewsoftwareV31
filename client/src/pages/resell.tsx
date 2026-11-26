@@ -15,25 +15,18 @@ import {
 } from "lucide-react";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ResellOrder, AccessoryMaster, PPFMaster } from "@shared/schema";
+import type { ResellBuyerProfile } from "@/lib/resell-utils";
+export type { ResellBuyerProfile } from "@/lib/resell-utils";
 import autoGammaLogo from "@assets/logoAutogamma_1770051027228.png";
 import html2canvas from "html2canvas";
 
 const PAYMENT_MODES = [...PAYMENT_METHODS, "Cheque", "Credit"];
 const GST_RATES = [0, 5, 12, 18, 28];
 const PAGE_SIZE = 10;
-
-export interface ResellBuyerProfile {
-  key: string;
-  name: string;
-  phone: string;
-  gstin: string;
-  sales: ResellOrder[];
-  totalValue: number;
-  lastSale: string;
-}
 
 const BUSINESS_INFO = {
   name: "Auto Gamma",
@@ -94,8 +87,7 @@ function Pagination({ page, total, pageSize, onChange }: {
 
 // ── INVENTORY OVERVIEW ───────────────────────────────────────────────────────
 export function InventoryOverview({ accessories, ppfs }: { accessories: AccessoryMaster[]; ppfs: PPFMaster[] }) {
-  const [showAccDetails, setShowAccDetails] = useState(false);
-  const [showPPFDetails, setShowPPFDetails] = useState(false);
+  const [, setLocation] = useLocation();
 
   const totalAccQty = accessories.reduce((s, a) => s + (a.quantity ?? 0), 0);
   const lowStockAcc = accessories.filter(a => (a.quantity ?? 0) > 0 && (a.quantity ?? 0) <= 5);
@@ -119,8 +111,8 @@ export function InventoryOverview({ accessories, ppfs }: { accessories: Accessor
               <p className="text-xs text-muted-foreground">{accessories.length} products across all categories</p>
             </div>
           </div>
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setShowAccDetails(v => !v)}>
-            {showAccDetails ? "Hide" : "View All"}
+          <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setLocation("/resell/inventory/accessories")}>
+            View inventory <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
           </Button>
         </div>
         <div className="px-5 py-4">
@@ -144,27 +136,7 @@ export function InventoryOverview({ accessories, ppfs }: { accessories: Accessor
               {outOfStockAcc.length} item{outOfStockAcc.length !== 1 ? "s" : ""} out of stock
             </div>
           )}
-          {showAccDetails && (
-            <div className="mt-3 space-y-1 max-h-48 overflow-y-auto border border-border/40 rounded-lg">
-              <div className="grid grid-cols-3 px-3 py-1.5 bg-muted/40 text-[10px] font-semibold text-muted-foreground uppercase tracking-wide sticky top-0">
-                <span className="col-span-2">Product</span>
-                <span className="text-right">In Stock</span>
-              </div>
-              {accessories.map(a => (
-                <div key={a.id} className="grid grid-cols-3 px-3 py-2 border-t border-border/30 text-sm items-center">
-                  <div className="col-span-2 min-w-0">
-                    <p className="font-medium text-foreground truncate text-xs">{a.name}</p>
-                    <p className="text-[10px] text-muted-foreground">{a.category}</p>
-                  </div>
-                  <div className="text-right">
-                    <span className={`text-xs font-bold ${
-                      a.quantity === 0 ? "text-red-500" : a.quantity <= 5 ? "text-amber-600" : "text-emerald-600"
-                    }`}>{a.quantity} pcs</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <p className="mt-3 text-xs text-muted-foreground">Open the full inventory page to search products, review pricing and inspect stock levels.</p>
         </div>
       </div>
 
@@ -179,8 +151,8 @@ export function InventoryOverview({ accessories, ppfs }: { accessories: Accessor
               <p className="text-xs text-muted-foreground">{ppfs.length} brands · {totalPPFRolls} rolls</p>
             </div>
           </div>
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setShowPPFDetails(v => !v)}>
-            {showPPFDetails ? "Hide" : "View All"}
+          <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setLocation("/resell/inventory/ppf")}>
+            View inventory <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
           </Button>
         </div>
         <div className="px-5 py-4">
@@ -204,27 +176,7 @@ export function InventoryOverview({ accessories, ppfs }: { accessories: Accessor
               {depletedRolls.length} roll{depletedRolls.length !== 1 ? "s" : ""} ≤10 sqft remaining
             </div>
           )}
-          {showPPFDetails && (
-            <div className="mt-3 space-y-1 max-h-48 overflow-y-auto border border-border/40 rounded-lg">
-              <div className="grid grid-cols-3 px-3 py-1.5 bg-muted/40 text-[10px] font-semibold text-muted-foreground uppercase tracking-wide sticky top-0">
-                <span className="col-span-2">Brand / Roll</span>
-                <span className="text-right">Stock</span>
-              </div>
-              {ppfs.map(ppf => (ppf.rolls ?? []).map(roll => (
-                <div key={roll.id} className="grid grid-cols-3 px-3 py-2 border-t border-border/30 text-sm items-center">
-                  <div className="col-span-2 min-w-0">
-                    <p className="font-medium text-foreground truncate text-xs">{roll.name}</p>
-                    <p className="text-[10px] text-muted-foreground">{ppf.name}</p>
-                  </div>
-                  <div className="text-right">
-                    <span className={`text-xs font-bold ${
-                      roll.stock <= 0 ? "text-red-500" : roll.stock <= 10 ? "text-amber-600" : "text-purple-600"
-                    }`}>{roll.stock} sqft</span>
-                  </div>
-                </div>
-              )))}
-            </div>
-          )}
+          <p className="mt-3 text-xs text-muted-foreground">Open the full roll register to review each roll, brand and remaining square footage.</p>
         </div>
       </div>
     </div>
@@ -937,13 +889,16 @@ export function EditResellDialog({ order, onClose }: { order: ResellOrder | null
 }
 
 // ── RESELL INVOICE PRINT COMPONENT ────────────────────────────────────────────
-function ResellPrintableInvoice({ order }: { order: ResellOrder }) {
+export function ResellPrintableInvoice({ order }: { order: ResellOrder }) {
   const gstRate = order.gstPercentage ?? 0;
   const gstType = order.gstType ?? "None";
   const baseAmount = order.totalAmount;
-  const gstAmount = gstType !== "None" ? Math.round(baseAmount * gstRate / 100) : 0;
-  const grandTotal = baseAmount + gstAmount;
+  const calculatedGst = gstType !== "None" ? Math.round(baseAmount * gstRate / 100) : 0;
+  const gstAmount = order.gstAmount > 0 ? order.gstAmount : calculatedGst;
+  const grandTotal = order.grandTotal > 0 ? order.grandTotal : baseAmount + gstAmount;
   const halfGst = gstRate / 2;
+  const cgstAmount = Math.round(gstAmount / 2);
+  const sgstAmount = gstAmount - cgstAmount;
 
   const itemName = order.itemType === "Accessory"
     ? `${order.accessoryName}${order.accessoryCategory ? ` (${order.accessoryCategory})` : ""}`
@@ -991,7 +946,6 @@ function ResellPrintableInvoice({ order }: { order: ResellOrder }) {
         <div className="text-right space-y-1">
           <p className="text-xs font-bold text-red-600 uppercase tracking-widest">Payment</p>
           <p className="text-sm text-slate-700 font-semibold">{order.paymentMode}</p>
-          <span className="inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700">PAID</span>
         </div>
       </div>
 
@@ -1041,11 +995,11 @@ function ResellPrintableInvoice({ order }: { order: ResellOrder }) {
               <>
                 <div className="flex justify-between text-slate-600">
                   <span className="font-medium">(+) CGST: {halfGst.toFixed(2)}%</span>
-                  <span className="font-bold">₹{Math.round(baseAmount * halfGst / 100).toLocaleString()}</span>
+                  <span className="font-bold">₹{cgstAmount.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
                   <span className="font-medium">(+) SGST: {halfGst.toFixed(2)}%</span>
-                  <span className="font-bold">₹{Math.round(baseAmount * halfGst / 100).toLocaleString()}</span>
+                  <span className="font-bold">₹{sgstAmount.toLocaleString()}</span>
                 </div>
               </>
             ) : (

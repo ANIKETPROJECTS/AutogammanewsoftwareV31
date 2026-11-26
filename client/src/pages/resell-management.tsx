@@ -5,32 +5,28 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import {
-  ArrowUpRight, CalendarDays, FileText, IndianRupee, Layers, Package,
+  ArrowUpRight, CalendarDays, Eye, IndianRupee, Layers, Package,
   Pencil, Plus, Search, ShoppingCart, Trash2, Users, X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { AccessoryMaster, PPFMaster, ResellOrder } from "@shared/schema";
 import {
-  CreateResellForm, EditResellDialog, InventoryOverview, ResellInvoiceDialog,
-  type ResellBuyerProfile,
+  CreateResellForm, EditResellDialog, InventoryOverview,
 } from "@/pages/resell";
+import {
+  buildResellBuyerProfiles, getResellBuyerKey, getResellOrderTotal,
+  type ResellBuyerProfile,
+} from "@/lib/resell-utils";
 
 const PAYMENT_MODES = [...PAYMENT_METHODS, "Cheque", "Credit"];
 const PAGE_SIZE = 10;
 
 function formatCurrency(value: number) {
   return `₹${(Number(value) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-}
-
-function getOrderTotal(order: ResellOrder) {
-  if (order.grandTotal > 0) return order.grandTotal;
-  const gst = order.gstType && order.gstType !== "None"
-    ? Math.round(order.totalAmount * (order.gstPercentage || 0) / 100)
-    : 0;
-  return order.totalAmount + gst;
 }
 
 function getOrderItem(order: ResellOrder) {
@@ -40,15 +36,16 @@ function getOrderItem(order: ResellOrder) {
 }
 
 function SalesTable({
-  orders, loading, emptyText, onInvoice, onEdit, onDelete,
+  orders, loading, emptyText, onEdit, onDelete,
 }: {
   orders: ResellOrder[];
   loading?: boolean;
   emptyText: string;
-  onInvoice: (order: ResellOrder) => void;
   onEdit: (order: ResellOrder) => void;
   onDelete: (order: ResellOrder) => void;
 }) {
+  const [, setLocation] = useLocation();
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[980px] border-collapse text-left">
@@ -81,7 +78,10 @@ function SalesTable({
                   {new Date(`${order.date}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
                 </td>
                 <td className="px-4 py-3.5">
-                  <p className="max-w-44 truncate text-xs font-semibold">{order.buyerName}</p>
+                  <button type="button" className="max-w-44 truncate text-left text-xs font-semibold text-foreground hover:text-primary hover:underline"
+                    onClick={() => setLocation(`/resell/buyers/${encodeURIComponent(getResellBuyerKey(order))}`)}>
+                    {order.buyerName}
+                  </button>
                   <p className="mt-0.5 text-[10px] text-muted-foreground">{order.buyerPhone || "Phone not recorded"}</p>
                 </td>
                 <td className="px-4 py-3.5">
@@ -98,15 +98,16 @@ function SalesTable({
                 <td className="whitespace-nowrap px-4 py-3.5 text-xs font-medium">{item.quantity}</td>
                 <td className="whitespace-nowrap px-4 py-3.5 text-xs">{formatCurrency(order.unitPrice)}</td>
                 <td className="whitespace-nowrap px-4 py-3.5 text-[10px] text-muted-foreground">{gstLabel}</td>
-                <td className="whitespace-nowrap px-4 py-3.5 text-xs font-bold">{formatCurrency(getOrderTotal(order))}</td>
+                <td className="whitespace-nowrap px-4 py-3.5 text-xs font-bold">{formatCurrency(getResellOrderTotal(order))}</td>
                 <td className="px-4 py-3.5">
                   <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ${order.paymentMode === "Credit" ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{order.paymentMode || "Cash"}</span>
                   <span className="mt-1 block font-mono text-[10px] text-muted-foreground">{order.invoiceNo || "Invoice pending"}</span>
                 </td>
                 <td className="px-4 py-3.5">
-                  <div className="flex justify-end gap-1">
-                    <Button variant="ghost" size="icon" className="h-8 w-8" title="View invoice" aria-label={`View invoice ${order.invoiceNo || ""}`} onClick={() => onInvoice(order)}>
-                      <FileText className="h-4 w-4 text-primary" />
+                  <div className="flex justify-end gap-1.5">
+                    <Button variant="outline" size="sm" className="h-8 px-2.5 text-xs"
+                      onClick={() => order.id && setLocation(`/resell/sales/${encodeURIComponent(order.id)}`)}>
+                      <Eye className="mr-1.5 h-3.5 w-3.5 text-primary" />Details
                     </Button>
                     <Button variant="ghost" size="icon" className="h-8 w-8" title="Edit sale" aria-label="Edit sale" onClick={() => onEdit(order)}>
                       <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
@@ -127,13 +128,12 @@ function SalesTable({
 
 export default function ResellManagementPage() {
   const { toast } = useToast();
+  const [location, setLocation] = useLocation();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [buyerPrefill, setBuyerPrefill] = useState<ResellBuyerProfile | null>(null);
   const [editOrder, setEditOrder] = useState<ResellOrder | null>(null);
-  const [invoiceOrder, setInvoiceOrder] = useState<ResellOrder | null>(null);
   const [orderToDelete, setOrderToDelete] = useState<ResellOrder | null>(null);
   const [activeTab, setActiveTab] = useState<"sales" | "buyers">("sales");
-  const [activeBuyerKey, setActiveBuyerKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("all");
   const [filterPayment, setFilterPayment] = useState("all");
@@ -151,31 +151,7 @@ export default function ResellManagementPage() {
     queryKey: ["/api/masters/ppf"],
   });
 
-  const buyers = useMemo(() => {
-    const map = new Map<string, ResellBuyerProfile>();
-    const orderedSales = [...orders].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    for (const order of orderedSales) {
-      const phone = (order.buyerPhone || "").replace(/\D/g, "");
-      const key = phone ? `phone:${phone}` : `name:${order.buyerName.trim().toLowerCase()}`;
-      let buyer = map.get(key);
-      if (!buyer) {
-        buyer = {
-          key, name: order.buyerName, phone: order.buyerPhone || "", gstin: order.buyerGstin || "",
-          sales: [], totalValue: 0, lastSale: order.date,
-        };
-        map.set(key, buyer);
-      }
-      buyer.sales.push(order);
-      buyer.totalValue += getOrderTotal(order);
-      if ((order.date || "") > buyer.lastSale) {
-        buyer.lastSale = order.date;
-        buyer.name = order.buyerName;
-        buyer.phone = order.buyerPhone || buyer.phone;
-        buyer.gstin = order.buyerGstin || buyer.gstin;
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => b.lastSale.localeCompare(a.lastSale));
-  }, [orders]);
+  const buyers = useMemo(() => buildResellBuyerProfiles(orders), [orders]);
 
   const normalizedSearch = search.trim().toLowerCase();
   const filteredOrders = useMemo(() => [...orders]
@@ -203,12 +179,8 @@ export default function ResellManagementPage() {
     return searchable.includes(normalizedSearch);
   }), [buyers, normalizedSearch]);
 
-  const activeBuyer = buyers.find(buyer => buyer.key === activeBuyerKey) ?? null;
-  const buyerHistory = activeBuyer
-    ? [...activeBuyer.sales].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
-    : [];
   const paginatedOrders = filteredOrders.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const totalValue = orders.reduce((sum, order) => sum + getOrderTotal(order), 0);
+  const totalValue = orders.reduce((sum, order) => sum + getResellOrderTotal(order), 0);
   const totalAccessorySales = orders.filter(order => order.itemType === "Accessory").length;
   const totalPpfSales = orders.filter(order => order.itemType === "PPF").length;
   const clearFilters = () => {
@@ -219,6 +191,16 @@ export default function ResellManagementPage() {
     setDateTo("");
     setPage(1);
   };
+
+  useEffect(() => {
+    if (ordersLoading) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("newSale") !== "1") return;
+    const buyerKey = params.get("buyer");
+    setBuyerPrefill(buyers.find(buyer => buyer.key === buyerKey) ?? null);
+    setIsCreateOpen(true);
+    setLocation("/resell");
+  }, [location, ordersLoading, buyers, setLocation]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiRequest("DELETE", `/api/resell/${id}`),
@@ -355,7 +337,7 @@ export default function ResellManagementPage() {
                 orders={dateFrom && dateTo && dateFrom > dateTo ? [] : paginatedOrders}
                 loading={ordersLoading}
                 emptyText={orders.length === 0 ? "No resell sales yet. Record the first sale to start tracking buyers and stock." : "No sales match these filters. Try a different search or clear filters."}
-                onInvoice={setInvoiceOrder} onEdit={setEditOrder} onDelete={setOrderToDelete}
+                onEdit={setEditOrder} onDelete={setOrderToDelete}
               />
               {filteredOrders.length > PAGE_SIZE && (
                 <div className="flex items-center justify-between border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
@@ -372,35 +354,27 @@ export default function ResellManagementPage() {
               {filteredBuyers.length === 0 ? (
                 <div className="p-12 text-center text-sm text-muted-foreground">No buyers match this search yet.</div>
               ) : filteredBuyers.map(buyer => (
-                <div key={buyer.key} className={`grid gap-3 px-4 py-4 sm:grid-cols-[minmax(180px,1fr)_minmax(150px,1fr)_100px_140px_130px_auto] sm:items-center sm:px-5 ${activeBuyerKey === buyer.key ? "bg-primary/[0.035]" : "hover:bg-muted/20"}`}>
+                <div key={buyer.key} className="grid gap-3 px-4 py-4 transition-colors hover:bg-muted/20 sm:grid-cols-[minmax(180px,1fr)_minmax(150px,1fr)_100px_140px_130px_auto] sm:items-center sm:px-5">
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">{buyer.name.trim().slice(0, 2).toUpperCase()}</span>
-                    <span className="min-w-0"><span className="block truncate text-sm font-semibold">{buyer.name}</span><span className="block truncate text-[10px] text-muted-foreground">{buyer.gstin ? `GSTIN ${buyer.gstin}` : "GSTIN not recorded"}</span></span>
+                    <span className="min-w-0">
+                      <button type="button" className="block max-w-full truncate text-left text-sm font-semibold hover:text-primary hover:underline"
+                        onClick={() => setLocation(`/resell/buyers/${encodeURIComponent(buyer.key)}`)}>
+                        {buyer.name}
+                      </button>
+                      <span className="block truncate text-[10px] text-muted-foreground">{buyer.gstin ? `GSTIN ${buyer.gstin}` : "GSTIN not recorded"}</span>
+                    </span>
                   </div>
                   <span className="text-xs text-muted-foreground">{buyer.phone || "Phone not recorded"}</span>
                   <span className="text-xs"><b>{buyer.sales.length}</b> sale{buyer.sales.length === 1 ? "" : "s"}</span>
                   <span className="text-xs text-muted-foreground">Last sale {new Date(`${buyer.lastSale}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
                   <span className="text-sm font-bold">{formatCurrency(buyer.totalValue)}</span>
-                  <Button variant={activeBuyerKey === buyer.key ? "secondary" : "outline"} size="sm" className="h-8 text-xs"
-                    onClick={() => setActiveBuyerKey(activeBuyerKey === buyer.key ? null : buyer.key)}>
-                    {activeBuyerKey === buyer.key ? "Hide history" : "View history"}
+                  <Button variant="outline" size="sm" className="h-8 text-xs"
+                    onClick={() => setLocation(`/resell/buyers/${encodeURIComponent(buyer.key)}`)}>
+                    <Eye className="mr-1.5 h-3.5 w-3.5" />View profile
                   </Button>
                 </div>
               ))}
-              {activeBuyer && (
-                <div className="space-y-4 bg-muted/15 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold">{activeBuyer.name} · purchase history</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">{activeBuyer.phone || "No phone"} {activeBuyer.gstin ? `· GSTIN ${activeBuyer.gstin}` : ""} · {activeBuyer.sales.length} recorded sales · {formatCurrency(activeBuyer.totalValue)} total</p>
-                    </div>
-                    <Button size="sm" variant="outline" onClick={() => { setBuyerPrefill(activeBuyer); setIsCreateOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
-                      <Plus className="mr-1.5 h-3.5 w-3.5" />Record sale for buyer
-                    </Button>
-                  </div>
-                  <SalesTable orders={buyerHistory} emptyText="No previous sales for this buyer." onInvoice={setInvoiceOrder} onEdit={setEditOrder} onDelete={setOrderToDelete} />
-                </div>
-              )}
             </div>
           )}
           <div className="flex items-center justify-between border-t border-border/60 px-4 py-3 text-[10px] text-muted-foreground">
@@ -411,7 +385,6 @@ export default function ResellManagementPage() {
       </div>
 
       <EditResellDialog key={editOrder?.id ?? "edit-closed"} order={editOrder} onClose={() => setEditOrder(null)} />
-      <ResellInvoiceDialog order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />
       <ConfirmActionDialog
         open={!!orderToDelete}
         onOpenChange={open => !open && setOrderToDelete(null)}

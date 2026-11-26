@@ -98,6 +98,11 @@ import ExpensesPage from "@/pages/expenses";
 import AnalyticsPage from "@/pages/analytics";
 import WarrantyPage from "@/pages/warranty";
 import ResellPage from "@/pages/resell-management";
+import {
+  ResellBuyerDetailsPage,
+  ResellInventoryDetailsPage,
+  ResellSaleDetailsPage,
+} from "@/pages/resell-details";
 import EmployeeLoansPage, { EmployeeLoanDetailsPage } from "@/pages/employee-loans";
 import PosPage from "@/pages/pos";
 
@@ -158,6 +163,15 @@ function Router() {
         <ProtectedRoute component={WarrantyPage} />
       </Route>
 
+      <Route path="/resell/sales/:id">
+        <ProtectedRoute component={ResellSaleDetailsPage} />
+      </Route>
+      <Route path="/resell/buyers/:key">
+        <ProtectedRoute component={ResellBuyerDetailsPage} />
+      </Route>
+      <Route path="/resell/inventory/:type">
+        <ProtectedRoute component={ResellInventoryDetailsPage} />
+      </Route>
       <Route path="/resell">
         <ProtectedRoute component={ResellPage} />
       </Route>
