@@ -68,6 +68,10 @@ export default function TicketsPage() {
   const [isCustomerSelectOpen, setIsCustomerSelectOpen] = useState(false);
   const [editingTicket, setEditingTicket] = useState<Ticket | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
+  const [isManualCustomer, setIsManualCustomer] = useState(false);
+  const [manualCustomerName, setManualCustomerName] = useState("");
+  const [manualCustomerPhone, setManualCustomerPhone] = useState("");
+  const [matchedCustomerId, setMatchedCustomerId] = useState("");
   const [note, setNote] = useState("");
 
   // Queries
@@ -75,7 +79,7 @@ export default function TicketsPage() {
     queryKey: ["/api/tickets"],
   });
 
-  const { data: customers = [], isLoading: isLoadingCustomers, error: customersError } = useQuery<Customer[]>({
+  const { data: customers = [] } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
     staleTime: 0,
     refetchOnMount: "always"
@@ -84,6 +88,17 @@ export default function TicketsPage() {
   const selectedCustomer = useMemo(() => 
     customers.find(c => c.id === selectedCustomerId),
   [customers, selectedCustomerId]);
+
+  useEffect(() => {
+    if (!isManualCustomer || manualCustomerPhone.length !== 10) {
+      setMatchedCustomerId("");
+      return;
+    }
+
+    const matchingCustomer = customers.find(customer => customer.phone === manualCustomerPhone);
+    setMatchedCustomerId(matchingCustomer?.id || "");
+    if (matchingCustomer) setManualCustomerName(matchingCustomer.name);
+  }, [customers, isManualCustomer, manualCustomerPhone]);
 
   // Mutations
   const createMutation = useMutation({
@@ -144,24 +159,54 @@ export default function TicketsPage() {
 
   const resetForm = () => {
     setSelectedCustomerId("");
+    setIsManualCustomer(false);
+    setManualCustomerName("");
+    setManualCustomerPhone("");
+    setMatchedCustomerId("");
     setNote("");
     setEditingTicket(null);
   };
 
   const handleCreateTicket = () => {
-    if (!selectedCustomer || !note) return;
+    const trimmedNote = note.trim();
+    if (!trimmedNote) {
+      toast({ title: "Issue required", description: "Please write a note for this ticket.", variant: "destructive" });
+      return;
+    }
+
+    let ticketCustomer: Pick<InsertTicket, "customerId" | "customerName" | "phone">;
+    if (isManualCustomer) {
+      if (!manualCustomerName.trim()) {
+        toast({ title: "Customer name required", variant: "destructive" });
+        return;
+      }
+      if (!/^\d{10}$/.test(manualCustomerPhone)) {
+        toast({ title: "Valid phone number required", description: "Enter exactly 10 digits.", variant: "destructive" });
+        return;
+      }
+      ticketCustomer = {
+        customerId: matchedCustomerId,
+        customerName: manualCustomerName.trim(),
+        phone: manualCustomerPhone,
+      };
+    } else {
+      if (!selectedCustomer) return;
+      ticketCustomer = {
+        customerId: selectedCustomer.id,
+        customerName: selectedCustomer.name,
+        phone: selectedCustomer.phone,
+      };
+    }
 
     if (editingTicket) {
       updateMutation.mutate({
         id: editingTicket.id!,
-        data: { customerId: selectedCustomerId, customerName: selectedCustomer.name, note }
+        data: { ...ticketCustomer, note: trimmedNote }
       });
     } else {
       createMutation.mutate({
-        customerId: selectedCustomerId,
-        customerName: selectedCustomer.name,
-        phone: selectedCustomer.phone,
-        note
+        ...ticketCustomer,
+        note: trimmedNote,
       });
     }
   };
@@ -169,6 +214,10 @@ export default function TicketsPage() {
   const handleEdit = (ticket: Ticket) => {
     setEditingTicket(ticket);
     setSelectedCustomerId(ticket.customerId);
+    setIsManualCustomer(!ticket.customerId);
+    setManualCustomerName(ticket.customerName || "");
+    setManualCustomerPhone(ticket.phone || "");
+    setMatchedCustomerId("");
     setNote(ticket.note);
     setIsFormOpen(true);
   };
@@ -218,53 +267,98 @@ export default function TicketsPage() {
                 </DialogHeader>
                 <div className="grid gap-4 py-4">
                   <div className="space-y-2 flex flex-col">
-                    <label className="text-sm font-medium">Customer</label>
-                    <Popover open={isCustomerSelectOpen} onOpenChange={setIsCustomerSelectOpen}>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          role="combobox"
-                          aria-expanded={isCustomerSelectOpen}
-                          className="justify-between"
-                        >
-                          {selectedCustomer 
-                            ? `${selectedCustomer.name} (${selectedCustomer.phone})`
-                            : "Select a customer..."}
-                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[375px] p-0">
-                        <Command>
-                          <CommandInput placeholder="Search customer by name or phone..." />
-                          <CommandList>
-                            <CommandEmpty>No customer found.</CommandEmpty>
-                            <CommandGroup heading="Latest Customers">
-                              {customers.map((customer) => (
-                                <CommandItem
-                                  key={customer.id}
-                                  value={`${customer.name} ${customer.phone}`}
-                                  onSelect={() => {
-                                    setSelectedCustomerId(customer.id);
-                                    setIsCustomerSelectOpen(false);
-                                  }}
-                                >
-                                  <Check
-                                    className={cn(
-                                      "mr-2 h-4 w-4",
-                                      selectedCustomerId === customer.id ? "opacity-100" : "opacity-0"
-                                    )}
-                                  />
-                                  <div className="flex flex-col">
-                                    <span>{customer.name}</span>
-                                    <span className="text-xs text-muted-foreground">{customer.phone}</span>
-                                  </div>
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
+                    {isManualCustomer ? (
+                      <>
+                        <label className="text-sm font-medium">Customer phone number</label>
+                        <Input
+                          autoFocus
+                          inputMode="numeric"
+                          maxLength={10}
+                          placeholder="10-digit mobile number"
+                          value={manualCustomerPhone}
+                          onChange={event => setManualCustomerPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                          data-testid="input-ticket-customer-phone"
+                        />
+                        {manualCustomerPhone.length === 10 && (
+                          <p className={`text-xs ${matchedCustomerId ? "text-emerald-600" : "text-muted-foreground"}`}>
+                            {matchedCustomerId
+                              ? "Existing customer found. This ticket will be linked to them."
+                              : "New customer. Enter their name below."}
+                          </p>
+                        )}
+                        <label className="text-sm font-medium">Customer name</label>
+                        <Input
+                          placeholder="Enter customer name"
+                          value={manualCustomerName}
+                          onChange={event => setManualCustomerName(event.target.value)}
+                          data-testid="input-ticket-customer-name"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <label className="text-sm font-medium">Customer</label>
+                        <Popover open={isCustomerSelectOpen} onOpenChange={setIsCustomerSelectOpen}>
+                          <PopoverTrigger asChild>
+                            <Button
+                              variant="outline"
+                              role="combobox"
+                              aria-expanded={isCustomerSelectOpen}
+                              className="justify-between"
+                            >
+                              {selectedCustomer
+                                ? `${selectedCustomer.name} (${selectedCustomer.phone})`
+                                : "Select a customer..."}
+                              <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-[375px] p-0">
+                            <Command>
+                              <CommandInput placeholder="Search customer by name or phone..." />
+                              <CommandList>
+                                <CommandEmpty>No customer found.</CommandEmpty>
+                                <CommandGroup heading="Latest Customers">
+                                  {customers.map((customer) => (
+                                    <CommandItem
+                                      key={customer.id}
+                                      value={`${customer.name} ${customer.phone}`}
+                                      onSelect={() => {
+                                        setSelectedCustomerId(customer.id);
+                                        setIsCustomerSelectOpen(false);
+                                      }}
+                                    >
+                                      <Check
+                                        className={cn(
+                                          "mr-2 h-4 w-4",
+                                          selectedCustomerId === customer.id ? "opacity-100" : "opacity-0"
+                                        )}
+                                      />
+                                      <div className="flex flex-col">
+                                        <span>{customer.name}</span>
+                                        <span className="text-xs text-muted-foreground">{customer.phone}</span>
+                                      </div>
+                                    </CommandItem>
+                                  ))}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
+                      </>
+                    )}
+                    {!editingTicket && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-auto self-start px-0 text-sm text-primary hover:underline"
+                        onClick={() => {
+                          setIsManualCustomer(!isManualCustomer);
+                          setSelectedCustomerId("");
+                          setMatchedCustomerId("");
+                        }}
+                      >
+                        {isManualCustomer ? "Choose an existing customer" : "Customer not listed? Enter details"}
+                      </Button>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Note</label>
@@ -281,7 +375,11 @@ export default function TicketsPage() {
                   <Button 
                     className="bg-red-500 hover:bg-red-600 text-white"
                     onClick={handleCreateTicket}
-                    disabled={createMutation.isPending || updateMutation.isPending || !selectedCustomerId}
+                    disabled={
+                      createMutation.isPending ||
+                      updateMutation.isPending ||
+                      (!isManualCustomer && !selectedCustomerId)
+                    }
                   >
                     {editingTicket ? "Update Ticket" : "Create Ticket"}
                   </Button>

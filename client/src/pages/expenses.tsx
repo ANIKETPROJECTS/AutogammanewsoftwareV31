@@ -137,7 +137,6 @@ function ExpenseForm({ onClose, initialData }: { onClose: () => void; initialDat
   const [details, setDetails] = useState(initialData?.details || "");
   const [price, setPrice] = useState(initialData?.price?.toString() || "");
   const [date, setDate] = useState(initialData?.date || today);
-  const [category, setCategory] = useState(initialData?.category || "");
   const [paymentMode, setPaymentMode] = useState(initialData?.paymentMode || "");
 
   const mutation = useMutation({
@@ -182,7 +181,6 @@ function ExpenseForm({ onClose, initialData }: { onClose: () => void; initialDat
       details: details.trim(),
       price: parseFloat(price),
       date,
-      category: category.trim(),
       paymentMode,
     });
   };
@@ -208,10 +206,6 @@ function ExpenseForm({ onClose, initialData }: { onClose: () => void; initialDat
         </div>
       </div>
       <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <Label>Category <span className="text-muted-foreground text-xs font-normal">(optional)</span></Label>
-          <Input data-testid="input-expense-category" placeholder="e.g. Utilities, Rent" value={category} onChange={(e) => setCategory(e.target.value)} />
-        </div>
         <div className="space-y-1.5">
           <Label>Mode of Payment</Label>
           <Select value={paymentMode || "__none__"} onValueChange={v => setPaymentMode(v === "__none__" ? "" : v)}>
@@ -254,20 +248,12 @@ function ExpenseViewDialog({ expense, onClose }: { expense: Expense; onClose: ()
         <p className="text-xs font-bold uppercase text-slate-400 mb-1">Expense Name</p>
         <p className="text-sm font-semibold text-slate-800">{expense.name}</p>
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        {expense.category && (
-          <div>
-            <p className="text-xs font-bold uppercase text-slate-400 mb-1">Category</p>
-            <Badge variant="secondary" className="text-xs bg-slate-100 text-slate-600">{expense.category}</Badge>
-          </div>
-        )}
-        {expense.paymentMode && (
-          <div>
-            <p className="text-xs font-bold uppercase text-slate-400 mb-1">Mode of Payment</p>
-            <PaymentModeBadge mode={expense.paymentMode} />
-          </div>
-        )}
-      </div>
+      {expense.paymentMode && (
+        <div>
+          <p className="text-xs font-bold uppercase text-slate-400 mb-1">Mode of Payment</p>
+          <PaymentModeBadge mode={expense.paymentMode} />
+        </div>
+      )}
       {expense.details && (
         <div>
           <p className="text-xs font-bold uppercase text-slate-400 mb-1">Details</p>
@@ -336,8 +322,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
       const q = searchQuery.toLowerCase();
       list = list.filter(e =>
         e.name.toLowerCase().includes(q) ||
-        (e.details || "").toLowerCase().includes(q) ||
-        (e.category || "").toLowerCase().includes(q)
+        (e.details || "").toLowerCase().includes(q)
       );
     }
     if (fromDate) list = list.filter(e => (e.date || "") >= fromDate);
@@ -412,7 +397,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
           <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Search by name, details, or category..."
+              placeholder="Search by name or details..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 h-9"
