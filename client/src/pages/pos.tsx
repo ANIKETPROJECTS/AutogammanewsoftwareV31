@@ -1,5 +1,5 @@
 import { Layout } from "@/components/layout/layout";
-import { PAYMENT_METHODS, LEGACY_PAYMENT_METHODS } from "@shared/payment-methods";
+import { PAYMENT_METHODS } from "@shared/payment-methods";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HsnCombobox } from "@/components/ui/hsn-combobox";
@@ -1637,7 +1637,6 @@ export default function PosPage() {
                       className="mt-1 h-8 w-full rounded-md border border-input bg-white px-2 text-[10px] outline-none focus:ring-2 focus:ring-ring"
                     >
                       {PAYMENT_METHODS.map(method => <option key={method} value={method}>{method}</option>)}
-                      {LEGACY_PAYMENT_METHODS.map(method => <option key={method} value={method}>{method}</option>)}
                     </select>
                   </div>
                   <div>

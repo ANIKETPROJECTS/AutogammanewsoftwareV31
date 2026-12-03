@@ -3,7 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Invoice, InvoiceItem } from "@shared/schema";
 import { calculateInvoice, formatGstAmount } from "@shared/gst";
 import { complimentaryInvoiceNote, displayVehicleField, escapeInvoiceHtml, invoiceServiceItems, isAccessoryOnlyInvoice } from "@shared/invoice-display";
-import { PAYMENT_METHODS, LEGACY_PAYMENT_METHODS } from "@shared/payment-methods";
+import { PAYMENT_METHODS } from "@shared/payment-methods";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -1691,7 +1691,6 @@ export default function InvoicePage() {
                       </SelectTrigger>
                       <SelectContent>
                         {PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
-                        {LEGACY_PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>

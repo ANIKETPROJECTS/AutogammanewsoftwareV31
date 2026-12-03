@@ -5,6 +5,11 @@ import {
   PPFMasterModel,
   AccessoryMasterModel,
   ResellOrderModel,
+  ExpenseModel,
+  InvoiceModel,
+  JobCardModel,
+  TechnicianSalaryRecordModel,
+  VendorPurchaseModel,
   WhatsAppInquiryModel,
   AiravataIntegrationEventModel,
 } from "./storage";
@@ -37,6 +42,7 @@ import { createInvoicePdf } from "./invoice-pdf";
 import { purchaseItemsNeedMasterSync } from "@shared/vendor-purchase-cost";
 import { getResellStockChanges, type ResellStockChange } from "@shared/resell-inventory";
 import { planInvoiceFinancialYearMigration } from "@shared/invoice-numbering";
+import { UPI_GPAY_PAYMENT_METHOD } from "@shared/payment-methods";
 import {
   getItemSellCost,
   getVendorItemPurchaseCost,
@@ -937,6 +943,59 @@ async function migrateInvoicesToFinancialYearFormat(): Promise<number> {
   return updated;
 }
 
+async function migrateLegacyUpiPaymentMethods(): Promise<number> {
+  if (mongoose.connection.readyState !== 1) return 0;
+
+  const legacyUpi = /^\s*upi\s*$/i;
+  const arrayOptions = { arrayFilters: [{ "payment.method": legacyUpi }] };
+  const arrayFilter = { payments: { $elemMatch: { method: legacyUpi } } };
+  const updates = [
+    await JobCardModel.updateMany(
+      arrayFilter,
+      { $set: { "payments.$[payment].method": UPI_GPAY_PAYMENT_METHOD } },
+      arrayOptions,
+    ),
+    await JobCardModel.updateMany(
+      { "perBusinessPayments.Auto Gamma.method": legacyUpi },
+      { $set: { "perBusinessPayments.Auto Gamma.method": UPI_GPAY_PAYMENT_METHOD } },
+    ),
+    await JobCardModel.updateMany(
+      { "perBusinessPayments.AGNX.method": legacyUpi },
+      { $set: { "perBusinessPayments.AGNX.method": UPI_GPAY_PAYMENT_METHOD } },
+    ),
+    await InvoiceModel.updateMany(
+      arrayFilter,
+      { $set: { "payments.$[payment].method": UPI_GPAY_PAYMENT_METHOD } },
+      arrayOptions,
+    ),
+    await InvoiceModel.updateMany(
+      { paymentMethod: legacyUpi },
+      { $set: { paymentMethod: UPI_GPAY_PAYMENT_METHOD } },
+    ),
+    await TechnicianSalaryRecordModel.updateMany(
+      arrayFilter,
+      { $set: { "payments.$[payment].method": UPI_GPAY_PAYMENT_METHOD } },
+      arrayOptions,
+    ),
+    await VendorPurchaseModel.updateMany(
+      arrayFilter,
+      { $set: { "payments.$[payment].method": UPI_GPAY_PAYMENT_METHOD } },
+      arrayOptions,
+    ),
+    await ExpenseModel.updateMany(
+      { paymentMode: legacyUpi },
+      { $set: { paymentMode: UPI_GPAY_PAYMENT_METHOD } },
+    ),
+    await ResellOrderModel.updateMany(
+      { paymentMode: legacyUpi },
+      { $set: { paymentMode: UPI_GPAY_PAYMENT_METHOD } },
+    ),
+  ];
+  const updated = updates.reduce((total, result) => total + (result.modifiedCount || 0), 0);
+  console.log(`[payment-method-migration] Converted ${updated} stored UPI values to "${UPI_GPAY_PAYMENT_METHOD}".`);
+  return updated;
+}
+
 const LEGACY_WHATSAPP_STAGE_MAP: Record<string, string> = {
   "New": "NEW",
   "Form Submitted": "FORM_SUBMITTED",
@@ -1237,6 +1296,7 @@ export async function registerRoutes(
 ): Promise<Server> {
   await connectDB();
   await migrateInvoicesToFinancialYearFormat();
+  await migrateLegacyUpiPaymentMethods();
   await migrateLegacyWhatsAppInquiries();
   await seedHsnCodes();
   await seedWhatsAppInquiryDevelopmentData();

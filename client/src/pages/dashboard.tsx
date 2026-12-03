@@ -1,5 +1,5 @@
 import { useDashboard } from "@/hooks/use-dashboard";
-import { PAYMENT_METHODS, LEGACY_PAYMENT_METHODS } from "@shared/payment-methods";
+import { PAYMENT_METHODS } from "@shared/payment-methods";
 import { Layout } from "@/components/layout/layout";
 import { StatCard } from "@/components/ui/stat-card";
 import {
@@ -194,7 +194,6 @@ function PaymentDialog({
                     </SelectTrigger>
                     <SelectContent>
                       {PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
-                      {LEGACY_PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>

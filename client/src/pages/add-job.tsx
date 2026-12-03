@@ -1,6 +1,6 @@
 import { Layout } from "@/components/layout/layout";
 import ExpensesPage from "@/pages/expenses";
-import { PAYMENT_METHODS, LEGACY_PAYMENT_METHODS } from "@shared/payment-methods";
+import { PAYMENT_METHODS } from "@shared/payment-methods";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VehicleNamePicker } from "@/components/ui/vehicle-name-picker";
@@ -5017,7 +5017,6 @@ export default function AddJobPage() {
                                     <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                       {PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
-                                      {LEGACY_PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
                                     </SelectContent>
                                   </Select>
                                 </div>
@@ -5113,7 +5112,6 @@ export default function AddJobPage() {
                                   <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                                   <SelectContent>
                                     {PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
-                                    {LEGACY_PAYMENT_METHODS.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}
                                   </SelectContent>
                                 </Select>
                               </div>

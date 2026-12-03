@@ -17,3 +17,4 @@
 - [MongoDB seed account index](mongodb-seed-account-index.md) — external user collections may enforce unique mobile numbers even when app seed accounts omit that field.
 - [Business analytics attribution](business-analytics-attribution.md) — keep costs and activity without a verified business tag unassigned or global; do not fabricate business splits.
 - [Invoice financial-year numbering](invoice-financial-year-numbering.md) — AG and AGNX invoice IDs use India’s April–March financial year, month, and sequence.
+- [Payment method naming](payment-method-naming.md) — use “UPI / GPay” instead of standalone “UPI” and normalize historical UPI records.

@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import crypto from "node:crypto";
 import { getVendorPurchaseSubtotal, getVendorSellingTotal } from "@shared/vendor-purchase-pricing";
 import { normalizeInvoicePayments } from "@shared/invoice-payment-normalization";
+import { normalizePaymentMethod } from "@shared/payment-methods";
 import { 
   User, 
   InsertUser, 
@@ -205,7 +206,7 @@ const resellOrderMongoSchema = new mongoose.Schema({
   grandTotal: { type: Number, default: 0 },
   hsnCode: { type: String, default: "" },
   invoiceNo: { type: String, default: "" },
-  paymentMode: { type: String, default: "Cash" },
+  paymentMode: { type: String, default: "Cash", set: normalizePaymentMethod },
   notes: { type: String, default: "" },
   createdAt: { type: String, default: () => new Date().toISOString() },
 });
@@ -286,7 +287,7 @@ const expenseMongoSchema = new mongoose.Schema({
   date: { type: String, required: true },
   business: { type: String, enum: ["Auto Gamma", "AGNX", "Unassigned"], default: "Unassigned" },
   category: { type: String, default: "" },
-  paymentMode: { type: String, default: "" },
+  paymentMode: { type: String, default: "", set: normalizePaymentMethod },
   createdAt: { type: String, default: () => new Date().toISOString() },
 });
 
@@ -474,7 +475,12 @@ const technicianSalaryRecordMongoSchema = new mongoose.Schema({
   salaryDue: { type: Number, default: 0 },
   paidAmount: { type: Number, default: 0 },
   paymentStatus: { type: String, enum: ["paid", "partial", "unpaid"], default: "unpaid" },
-  payments: [{ amount: Number, date: String, method: String, notes: String }],
+  payments: [{
+    amount: Number,
+    date: String,
+    method: { type: String, set: normalizePaymentMethod },
+    notes: String,
+  }],
   notes: { type: String, default: "" },
 });
 export const TechnicianSalaryRecordModel = mongoose.model("TechnicianSalaryRecord", technicianSalaryRecordMongoSchema);
@@ -626,18 +632,18 @@ const jobCardMongoSchema = new mongoose.Schema({
   isPaid: { type: Boolean, default: false },
   payments: [{
     amount: Number,
-    method: String,
+    method: { type: String, set: normalizePaymentMethod },
     date: String
   }],
   perBusinessPayments: {
     "Auto Gamma": {
       amount: Number,
-      method: String,
+      method: { type: String, set: normalizePaymentMethod },
       date: String,
     },
     AGNX: {
       amount: Number,
-      method: String,
+      method: { type: String, set: normalizePaymentMethod },
       date: String,
     },
   },
@@ -690,11 +696,11 @@ const invoiceMongoSchema = new mongoose.Schema({
   date: { type: String, required: true },
   customerGstNumber: { type: String, default: "" },
   isPaid: { type: Boolean, default: false },
-  paymentMethod: { type: String },
+  paymentMethod: { type: String, set: normalizePaymentMethod },
   paymentDate: { type: String },
   payments: [{
     amount: Number,
-    method: String,
+    method: { type: String, set: normalizePaymentMethod },
     date: String
   }]
 });
@@ -857,7 +863,7 @@ const vendorPurchaseMongoSchema = new mongoose.Schema({
   status: { type: String, enum: ["ordered", "received", "partial"], default: "ordered" },
   paymentStatus: { type: String, enum: ["paid", "partially_paid", "unpaid"], default: "unpaid" },
   payments: [{
-    method: { type: String, default: "" },
+    method: { type: String, default: "", set: normalizePaymentMethod },
     date: { type: String, default: "" },
     amount: { type: Number, default: 0 },
   }],

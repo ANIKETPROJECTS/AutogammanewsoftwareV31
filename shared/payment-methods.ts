@@ -1,6 +1,6 @@
 export const PAYMENT_METHODS = [
   "Cash",
-  "UPI",
+  "UPI / GPay",
   "GPay",
   "Phone Pay",
   "Bhim",
@@ -8,5 +8,10 @@ export const PAYMENT_METHODS = [
   "Bank Transfer",
 ] as const;
 
-// Keep this value available when editing invoices created before UPI/GPay were separated.
-export const LEGACY_PAYMENT_METHODS = ["UPI / GPay"] as const;
+export const UPI_GPAY_PAYMENT_METHOD = "UPI / GPay";
+
+export function normalizePaymentMethod(method: unknown): unknown {
+  return typeof method === "string" && method.trim().toLowerCase() === "upi"
+    ? UPI_GPAY_PAYMENT_METHOD
+    : method;
+}
