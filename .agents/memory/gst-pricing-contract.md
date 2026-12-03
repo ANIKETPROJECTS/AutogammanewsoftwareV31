@@ -7,7 +7,7 @@ For Auto Gamma invoices, use paise-based invoice math. An invoice-wide discount 
 
 **Why:** The user corrected the earlier inclusive-GST convention because the printed invoice showed GST amounts that did not add up to its grand total. Their acceptance examples require ₹850 inclusive of 18% GST to contain ₹720.34 taxable value and ₹64.83 each for CGST and SGST.
 
-**How to apply:** Use the shared invoice calculator for Auto Gamma invoice creation/updates, preview, PDF, thermal receipt, WhatsApp PDF, and stored totals. For inclusive mode show gross amount, discount, taxable value, CGST, SGST, and grand total; label gross as GST-inclusive and note that prices include GST. Keep AGNX invoices free of GST wording and preserve unrelated POS/vendor/resell rules unless explicitly requested.
+**How to apply:** Use the shared invoice calculator for Auto Gamma invoice creation/updates, preview, PDF, thermal receipt, WhatsApp PDF, and stored totals. For either GST mode, label the first summary row only “Subtotal”; do not add an inclusive-GST subtitle or explanatory note. Keep AGNX invoices free of GST wording and preserve unrelated POS/vendor/resell rules unless explicitly requested.
 
 AGNX invoices must not mention GST, including “GST included” or other tax wording, when a bill is split between Auto Gamma and AGNX. Auto Gamma retains its GST behavior; AGNX has no GST.
 

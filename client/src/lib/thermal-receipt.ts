@@ -171,13 +171,7 @@ export function buildThermalReceipt(data: ThermalReceiptData): string {
     sectionHeading("SUMMARY"),
     ...(data.business === "Auto Gamma"
       ? [
-          row(
-            `Gross Amount${invoiceCalculation.summary.gstMode === "inclusive" ? " (incl. GST)" : ""}`,
-            `Rs.${formatGstAmount(invoiceCalculation.summary.grossAmount)}`,
-          ),
-          ...(invoiceCalculation.summary.gstMode === "inclusive"
-            ? [row("Prices are inclusive of GST", "")]
-            : []),
+          row("Subtotal", `Rs.${formatGstAmount(invoiceCalculation.summary.grossAmount)}`),
           row("Discount", `- Rs.${formatGstAmount(invoiceCalculation.summary.discountAmount)}`),
           row("Taxable Value", `Rs.${formatGstAmount(invoiceCalculation.summary.taxableValue)}`),
           ...(gstRate > 0

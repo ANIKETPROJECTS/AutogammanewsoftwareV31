@@ -406,7 +406,7 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   const summaryX = 325;
   const isAutoGamma = invoice.business === "Auto Gamma";
   const summaryRows = isAutoGamma
-    ? 4 + (invoiceCalculation.summary.gstRate > 0 ? 2 : 0) + (invoiceCalculation.summary.gstMode === "inclusive" ? 1 : 0)
+    ? 4 + (invoiceCalculation.summary.gstRate > 0 ? 2 : 0)
     : 3 + (discount > 0 ? 1 : 0) + (Number(invoice.laborCharge) > 0 ? 1 : 0);
   const summaryHeight = summaryRows * 15 + 28;
   pages[pageIndex].push(
@@ -414,18 +414,9 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   );
   if (isAutoGamma) {
     const { summary } = invoiceCalculation;
-    textAt(
-      `Gross Amount${summary.gstMode === "inclusive" ? " (incl. GST)" : ""}`,
-      summaryX,
-      y,
-      8,
-    );
+    textAt("Subtotal", summaryX, y, 8);
     textAt(`INR ${formatGstAmount(summary.grossAmount)}`, 465, y, 8, true);
     y -= 15;
-    if (summary.gstMode === "inclusive") {
-      textAt("Prices are inclusive of GST", summaryX, y, 7);
-      y -= 15;
-    }
     textAt("Discount", summaryX, y, 8);
     textAt(`(-) INR ${formatGstAmount(summary.discountAmount)}`, 465, y, 8, true);
     y -= 15;

@@ -414,14 +414,9 @@ export function PrintableInvoice({
           {invoice.business === "Auto Gamma" ? (
             <>
               <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
-                <span className="font-medium">
-                  Gross Amount{invoiceCalculation.summary.gstMode === "inclusive" ? " (incl. GST)" : ""}
-                </span>
+                <span className="font-medium">Subtotal</span>
                 <span className="font-bold">₹{formatGstAmount(invoiceCalculation.summary.grossAmount)}</span>
               </div>
-              {invoiceCalculation.summary.gstMode === "inclusive" && (
-                <p className="text-xs text-slate-500">Prices are inclusive of GST</p>
-              )}
               <div className="flex justify-between text-green-600 pb-2 border-b border-slate-200">
                 <span className="font-medium">Discount</span>
                 <span className="font-bold">(-) ₹{formatGstAmount(invoiceCalculation.summary.discountAmount)}</span>
@@ -1048,7 +1043,7 @@ export default function InvoicePage() {
               const { sgstAmount, cgstAmount } = splitGstAmount(gstAmount);
               return `
             <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #e2e8f0;">
-              <span>Subtotal${isGstIncluded ? " (GST included)" : ""}</span>
+              <span>Subtotal</span>
               <span style="font-weight: bold;">₹${Math.round(displayedSubtotal).toLocaleString()}</span>
             </div>
             ${gstRate > 0 ? `
