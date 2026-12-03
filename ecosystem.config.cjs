@@ -19,7 +19,7 @@ module.exports = {
         WHATSAPP_BUSINESS_ACCOUNT_ID: '1389597003041842',
         AIRAVATA_API_BASE_URL: 'https://app.atwassup.com',
         AIRAVATA_API_KEY: 'aira_9d3550954b9f1aa4ff7b07c90c54d8dea3a0fd72',
-        WHATSAPP_APP_SECRET: 'a8ab2b68450eda7d16c4be8462597e88',
+        WHATSAPP_APP_SECRET: '1f4cbf1f33e3590b9bdc0cf8ae8ace99',
         WHATSAPP_WEBHOOK_VERIFY_TOKEN: 'airavata_wh_2026',
 
         // Optional: set these only if the corresponding integrations are used.
