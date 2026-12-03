@@ -43,6 +43,7 @@ import {
   InsertLoanRepayment,
   ResellOrder,
   InsertResellOrder,
+  isAccessoryOnlyJobCard,
 } from "@shared/schema";
 import { calculateInvoice } from "@shared/gst";
 import { createInvoiceJobCardMatcher } from "./ppf-follow-up-matcher";
@@ -584,10 +585,22 @@ const jobCardMongoSchema = new mongoose.Schema({
   referralSource: { type: String },
   referrerName: { type: String },
   referrerPhone: { type: String },
-  make: { type: String, required: true },
-  model: { type: String, required: true },
+  make: {
+    type: String,
+    default: "",
+    required: function (this: any) { return !isAccessoryOnlyJobCard(this); },
+  },
+  model: {
+    type: String,
+    default: "",
+    required: function (this: any) { return !isAccessoryOnlyJobCard(this); },
+  },
   year: { type: String },
-  licensePlate: { type: String, required: true },
+  licensePlate: {
+    type: String,
+    default: "",
+    required: function (this: any) { return !isAccessoryOnlyJobCard(this); },
+  },
   vin: { type: String },
   services: [{ id: String, serviceId: String, name: String, price: Number, technician: String, warranty: { type: String, default: "" }, business: { type: String, default: "Auto Gamma" }, hsnCode: { type: String, default: "" } }],
   ppfs: [{ id: String, ppfId: String, name: String, price: Number, standardPrice: Number, wearAndTearFree: { type: Boolean, default: false }, technician: String, rollId: String, rollName: String, rollUsed: Number, rollsUsed: [{ rollId: String, rollName: String, rollUsed: Number }], warranty: String, business: { type: String, default: "Auto Gamma" }, hsnCode: { type: String, default: "" } }],

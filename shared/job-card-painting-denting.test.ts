@@ -86,3 +86,22 @@ test("only accessory-only sales can omit vehicle details", () => {
   );
   assert.equal(isAccessoryOnlyJobCard({ accessories: [] }), false);
 });
+
+test("shared job-card schema accepts blank vehicle details for accessory-only sales", () => {
+  const result = jobCardSchema.safeParse({
+    jobNo: "JC-ACCESSORY-001",
+    customerName: "Test Customer",
+    phoneNumber: "9876543210",
+    make: "",
+    model: "",
+    year: "",
+    licensePlate: "",
+    services: [],
+    ppfs: [],
+    accessories: [{ id: "accessory-1", name: "Accessory", price: 12000 }],
+    paintingDenting: [],
+    estimatedCost: 12000,
+  });
+
+  assert.equal(result.success, true);
+});

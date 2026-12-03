@@ -31,7 +31,7 @@ import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { ServiceMaster, PPFMaster, AccessoryMaster, JobCard, Inquiry, InsertInquiry, Ticket, Invoice, Quotation, paintingDentingJobItemSchema, paintingDentingPanels } from "@shared/schema";
+import { ServiceMaster, PPFMaster, AccessoryMaster, JobCard, Inquiry, InsertInquiry, Ticket, Invoice, Quotation, isAccessoryOnlyJobCard, paintingDentingJobItemSchema, paintingDentingPanels } from "@shared/schema";
 import { api } from "@shared/routes";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -157,15 +157,16 @@ function RollCombobox({
     referralSource: z.string().optional().or(z.literal("")),
     referrerName: z.string().optional().or(z.literal("")),
     referrerPhone: z.string().optional().or(z.literal("")),
-    make: z.string().min(1, "Vehicle make is required"),
-    model: z.string().min(1, "Vehicle model is required"),
+    make: z.string(),
+    model: z.string(),
     year: z.string().optional().or(z.literal("")).refine(val => !val || /^\d{4}$/.test(val), "Year must be a 4-digit number"),
-    licensePlate: z.string().min(1, "License plate is required").refine(val => {
+    licensePlate: z.string().refine(val => {
+      if (!val.trim()) return true;
       const standard = /^[A-Z]{2}\s\d{2}\s[A-Z]{2}\s\d{4}$/;
       const bharat = /^\d{2}\sBH\s\d{4}\s[A-Z]{2}$/;
       return standard.test(val) || bharat.test(val);
     }, "Format: AA 00 AA 0000 or YY BH 0000 AA"),
-    vehicleType: z.string().min(1, "Vehicle type is required"),
+    vehicleType: z.string(),
     services: z.array(z.any()).default([]),
     ppfs: z.array(z.any()).default([]),
     accessories: z.array(z.any()).default([]),
@@ -184,6 +185,23 @@ function RollCombobox({
     date: z.string().min(1, "Job date is required"),
     estimatedCost: z.number().optional(),
     technician: z.string().optional(),
+  }).superRefine((jobCard, ctx) => {
+    if (isAccessoryOnlyJobCard(jobCard)) return;
+
+    for (const [field, label] of [
+      ["make", "Vehicle make"],
+      ["model", "Vehicle model"],
+      ["licensePlate", "License plate"],
+      ["vehicleType", "Vehicle type"],
+    ] as const) {
+      if (!jobCard[field].trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [field],
+          message: `${label} is required`,
+        });
+      }
+    }
   });
 
   type JobCardFormValues = z.infer<typeof jobCardSchema>;
@@ -1480,6 +1498,14 @@ export default function AddJobPage() {
     service => String(service.category || "").trim().toLowerCase() === "complimentary" && Boolean(service.id),
   );
   const selectedComplimentaryItems = form.watch("complimentaryItems") || [];
+  const accessoryOnlyJobCard = isAccessoryOnlyJobCard({
+    accessories: form.watch("accessories"),
+    services: form.watch("services"),
+    ppfs: form.watch("ppfs"),
+    paintingDenting: form.watch("paintingDenting"),
+    complimentaryItems: form.watch("complimentaryItems"),
+    laborCharge: form.watch("laborCharge"),
+  });
   const vehicleMakeValue = form.watch("make") || "";
   const savedVehiclePairs = useMemo(() => [
     ...jobCards.map((job) => ({ make: job.make, model: job.model })),
@@ -3231,13 +3257,20 @@ export default function AddJobPage() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-4 p-4 sm:p-6">
+                {accessoryOnlyJobCard && (
+                  <p className="text-xs text-slate-500">
+                    Vehicle details are optional for accessory-only job cards.
+                  </p>
+                )}
                 <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-5">
                   <FormField
                     control={form.control}
                     name="make"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-sm font-semibold text-slate-700">Make *</FormLabel>
+                        <FormLabel className="text-sm font-semibold text-slate-700">
+                          Make{accessoryOnlyJobCard ? " (Optional)" : " *"}
+                        </FormLabel>
                         <FormControl>
                           <VehicleNamePicker
                             value={field.value || ""}
@@ -3267,7 +3300,9 @@ export default function AddJobPage() {
                     name="model"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-sm font-semibold text-slate-700">Model *</FormLabel>
+                        <FormLabel className="text-sm font-semibold text-slate-700">
+                          Model{accessoryOnlyJobCard ? " (Optional)" : " *"}
+                        </FormLabel>
                         <FormControl>
                           <VehicleNamePicker
                             value={field.value || ""}
@@ -3319,7 +3354,9 @@ export default function AddJobPage() {
                     name="licensePlate"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-sm font-semibold text-slate-700">License Plate *</FormLabel>
+                        <FormLabel className="text-sm font-semibold text-slate-700">
+                          License Plate{accessoryOnlyJobCard ? " (Optional)" : " *"}
+                        </FormLabel>
                         <FormControl>
                           <Input 
                             placeholder="AA 00 AA 0000 / YY BH 0000 AA" 
@@ -3364,7 +3401,9 @@ export default function AddJobPage() {
                     name="vehicleType"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-sm font-semibold text-slate-700">Vehicle Type *</FormLabel>
+                        <FormLabel className="text-sm font-semibold text-slate-700">
+                          Vehicle Type{accessoryOnlyJobCard ? " (Optional)" : " *"}
+                        </FormLabel>
                         <Select 
                           onValueChange={field.onChange} 
                           value={field.value || ""}
