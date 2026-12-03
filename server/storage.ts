@@ -44,7 +44,7 @@ import {
   ResellOrder,
   InsertResellOrder,
 } from "@shared/schema";
-import { calculateGstAmounts } from "@shared/gst";
+import { calculateInvoice } from "@shared/gst";
 import { createInvoiceJobCardMatcher } from "./ppf-follow-up-matcher";
 import session from "express-session";
 // @ts-ignore
@@ -648,6 +648,12 @@ const invoiceMongoSchema = new mongoose.Schema({
     name: String,
     price: Number,
     quantity: { type: Number, default: 1 },
+    discount: { type: Number, default: 0 },
+    invoiceDiscountAllocation: { type: Number, default: 0 },
+    taxableValue: Number,
+    cgstAmount: Number,
+    sgstAmount: Number,
+    totalAmount: Number,
     type: { type: String, enum: ["Service", "PPF", "Accessory", "Labor", "Complimentary"] },
     wearAndTearFree: { type: Boolean, default: false },
     category: String,
@@ -662,6 +668,9 @@ const invoiceMongoSchema = new mongoose.Schema({
   laborCharge: { type: Number, default: 0 },
   gstPercentage: { type: Number, default: 18 },
   gstMode: { type: String, enum: ["exclusive", "inclusive"], default: "exclusive" },
+  taxableValue: { type: Number },
+  cgstAmount: { type: Number },
+  sgstAmount: { type: Number },
   gstAmount: { type: Number, required: true },
   totalAmount: { type: Number, required: true },
   date: { type: String, required: true },
@@ -677,6 +686,30 @@ const invoiceMongoSchema = new mongoose.Schema({
 });
 
 export const InvoiceModel = mongoose.model("Invoice", invoiceMongoSchema);
+
+function calculateStoredInvoiceAmounts(invoice: any) {
+  const gstPercentage = invoice.business === "Auto Gamma"
+    ? Math.max(0, Number(invoice.gstPercentage) || 0)
+    : 0;
+  const calculation = calculateInvoice({
+    items: Array.isArray(invoice.items) ? invoice.items : [],
+    discount: invoice.discount,
+    gstRate: gstPercentage,
+    gstMode: invoice.gstMode || "exclusive",
+  });
+  return {
+    items: calculation.lines,
+    subtotal: calculation.summary.grossAmount,
+    discount: calculation.summary.invoiceDiscountAmount,
+    gstPercentage,
+    gstMode: calculation.summary.gstMode,
+    taxableValue: calculation.summary.taxableValue,
+    cgstAmount: calculation.summary.cgstAmount,
+    sgstAmount: calculation.summary.sgstAmount,
+    gstAmount: calculation.summary.gstAmount,
+    totalAmount: calculation.grandTotal,
+  };
+}
 
 const quotationMongoSchema = new mongoose.Schema({
   quotationNo: { type: String, required: true, unique: true },
@@ -2121,18 +2154,20 @@ export class MongoStorage implements IStorage {
           discountAmount = agnxDiscount || (bizCount === 1 ? totalDiscount : 0);
         }
 
-        const subtotalAfterDiscount = itemsSubtotal - discountAmount;
         const gstRate = biz === "Auto Gamma" ? Number(j.gst ?? 0) : 0;
         const gstMode = biz === "Auto Gamma"
           ? ((j as any).gstMode || "exclusive")
           : "exclusive";
         
-        const { gstAmount, totalAmount } = calculateGstAmounts(
-          subtotalAfterDiscount,
+        const invoiceCalculation = calculateInvoice({
+          items: bizItems,
+          discount: discountAmount,
           gstRate,
           gstMode,
-        );
-        const invoiceTotalAmount = Math.max(0, Math.round(totalAmount));
+        });
+        const invoiceItems = invoiceCalculation.lines;
+        const { gstAmount, taxableValue, cgstAmount, sgstAmount, grossAmount, invoiceDiscountAmount } = invoiceCalculation.summary;
+        const invoiceTotalAmount = invoiceCalculation.grandTotal;
 
         const bizPrefix = biz === "Auto Gamma" ? "AG" : "AGNX";
         const invoiceMonthStr = (j.date ? new Date(j.date) : new Date()).toISOString().slice(0, 7); // YYYY-MM
@@ -2182,14 +2217,17 @@ export class MongoStorage implements IStorage {
           vehicleYear: j.year || "NA",
           licensePlate: j.licensePlate,
           vehicleType: (j as any).vehicleType,
-          items: bizItems,
-          subtotal: itemsSubtotal,
-          discount: discountAmount,
+          items: invoiceItems,
+          subtotal: grossAmount,
+          discount: invoiceDiscountAmount,
           laborCharge: bizLaborCharge,
           gstPercentage: gstRate,
           gstMode,
+          taxableValue,
+          cgstAmount,
+          sgstAmount,
           gstAmount,
-           totalAmount: invoiceTotalAmount,
+          totalAmount: invoiceTotalAmount,
           date: j.date,
           isPaid: invoiceIsPaidCreate,
           payments: invoicePaymentsCreate
@@ -2603,23 +2641,25 @@ export class MongoStorage implements IStorage {
           discountAmount = agnxDiscount || (bizCount === 1 ? totalDiscount : 0);
         }
 
-        const subtotalAfterDiscount = itemsSubtotal - discountAmount;
         const gstRate = biz === "Auto Gamma" ? Number(j.gst ?? 0) : 0;
         const gstMode = biz === "Auto Gamma"
           ? ((j as any).gstMode || "exclusive")
           : "exclusive";
         
-        const { gstAmount, totalAmount } = calculateGstAmounts(
-          subtotalAfterDiscount,
+        const invoiceCalculation = calculateInvoice({
+          items: bizItems,
+          discount: discountAmount,
           gstRate,
           gstMode,
-        );
-        const invoiceTotalAmount = Math.max(0, Math.round(totalAmount));
+        });
+        const invoiceItems = invoiceCalculation.lines;
+        const { gstAmount, taxableValue, cgstAmount, sgstAmount, grossAmount, invoiceDiscountAmount } = invoiceCalculation.summary;
+        const invoiceTotalAmount = invoiceCalculation.grandTotal;
         
         if (existingInvoice) {
           // EXCEPTION - Logic for deducting incremental roll quantities when updating job card
           const oldItems = existingInvoice.items || [];
-          const newItems = bizItems;
+          const newItems = invoiceItems;
 
           // Group old rolls for comparison
           const oldRollMap = new Map<string, number>();
@@ -2727,14 +2767,17 @@ export class MongoStorage implements IStorage {
             vehicleYear: j.year || "NA",
             licensePlate: j.licensePlate,
             vehicleType: (j as any).vehicleType,
-            items: bizItems,
-            subtotal: itemsSubtotal,
-            discount: discountAmount,
+            items: invoiceItems,
+            subtotal: grossAmount,
+            discount: invoiceDiscountAmount,
             laborCharge: bizLaborCharge,
             gstPercentage: gstRate,
             gstMode,
+            taxableValue,
+            cgstAmount,
+            sgstAmount,
             gstAmount,
-             totalAmount: invoiceTotalAmount,
+            totalAmount: invoiceTotalAmount,
             date: j.date,
             isPaid: invoiceIsPaidUpdate,
             payments: invoicePaymentsUpdate
@@ -2842,14 +2885,17 @@ export class MongoStorage implements IStorage {
             vehicleYear: j.year || "NA",
             licensePlate: j.licensePlate,
             vehicleType: (j as any).vehicleType,
-            items: bizItems,
-            subtotal: itemsSubtotal,
-            discount: discountAmount,
+            items: invoiceItems,
+            subtotal: grossAmount,
+            discount: invoiceDiscountAmount,
             laborCharge: bizLaborCharge,
             gstPercentage: gstRate,
             gstMode,
+            taxableValue,
+            cgstAmount,
+            sgstAmount,
             gstAmount,
-             totalAmount: invoiceTotalAmount,
+            totalAmount: invoiceTotalAmount,
             date: j.date,
             isPaid: invoiceIsPaidNew,
             payments: invoicePaymentsNew
@@ -3303,7 +3349,8 @@ export class MongoStorage implements IStorage {
   }
 
   async createInvoice(invoice: any): Promise<Invoice> {
-    const inv = new InvoiceModel(invoice);
+    const calculatedInvoice = calculateStoredInvoiceAmounts(invoice);
+    const inv = new InvoiceModel({ ...invoice, ...calculatedInvoice });
     await inv.save();
     const obj = inv.toObject();
     return {
@@ -3323,9 +3370,12 @@ export class MongoStorage implements IStorage {
   async updateInvoice(id: string, invoice: Partial<Invoice>): Promise<Invoice | undefined> {
     const existingInvoice = await InvoiceModel.findById(id);
     if (!existingInvoice) return undefined;
-    const effectiveInvoiceTotal = Number(invoice.totalAmount ?? existingInvoice.totalAmount) || 0;
+    const effectiveInvoice = { ...existingInvoice.toObject(), ...invoice };
+    const calculatedInvoice = calculateStoredInvoiceAmounts(effectiveInvoice);
+    const effectiveInvoiceTotal = Number(calculatedInvoice.totalAmount) || 0;
     const invoiceUpdate = {
       ...invoice,
+      ...calculatedInvoice,
       ...(effectiveInvoiceTotal <= 0 ? { isPaid: true } : {}),
     };
 

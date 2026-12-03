@@ -1,10 +1,11 @@
-import { formatGstAmount, splitGstAmount } from "@shared/gst";
+import { calculateInvoice, formatGstAmount } from "@shared/gst";
 import { complimentaryInvoiceNote } from "@shared/invoice-display";
 
 export type ThermalReceiptItem = {
   name: string;
   quantity?: number;
   price: number;
+  discount?: number;
   warranty?: string;
   type?: string;
 };
@@ -94,14 +95,22 @@ export function buildThermalReceipt(data: ThermalReceiptData): string {
   const payments = (data.payments || []).filter((payment) => Number(payment.amount) > 0);
   // Older AGNX invoices may carry the parent job's GST fields; never print them.
   const gstRate = data.business === "Auto Gamma" ? (Number(data.gstPercentage) || 0) : 0;
-  const gstSplit = splitGstAmount(Number(data.gstAmount) || 0);
-  const gstModeLabel = data.gstMode === "inclusive" ? "Including GST" : "Excluding GST";
   const paidAmount = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
   const balanceDue = Math.max(0, Number(data.totalAmount || 0) - paidAmount);
   const discount = Math.max(0, Number(data.discount) || 0);
   const laborCharge = Math.max(0, Number(data.laborCharge) || 0);
   const baseAmount = Math.max(0, Number(data.subtotal || 0) - laborCharge);
-  const netSubtotal = Math.max(0, Number(data.subtotal || 0) - discount);
+  const gstRate = data.business === "Auto Gamma" ? Number(data.gstPercentage) || 0 : 0;
+  const calculationItems = [
+    ...data.items,
+    ...(laborCharge > 0 ? [{ name: "Labor Charge", price: laborCharge, quantity: 1 }] : []),
+  ];
+  const invoiceCalculation = calculateInvoice({
+    items: calculationItems,
+    discount,
+    gstRate,
+    gstMode: data.gstMode || "exclusive",
+  });
   const businessProfile = data.business === "Auto Gamma"
     ? {
         address: "Shop no. 09 & 10, Shreeji Parasio, Prasad Hotel Road, near Panvel Highway, beside Tulsi Aangan Soc, Katrap, Badlapur",
@@ -164,24 +173,32 @@ export function buildThermalReceipt(data: ThermalReceiptData): string {
     complimentaryInvoiceNote(data.items) ? wrapReceiptText(complimentaryInvoiceNote(data.items), width).join("\n") : "",
     divider,
     sectionHeading("SUMMARY"),
-    row("Base amount", receiptMoney(baseAmount)),
-    laborCharge ? row("Labor charges", receiptMoney(laborCharge)) : "",
-    discount ? row("Discount", `- ${receiptMoney(discount)}`) : "",
-    row(
-      gstRate > 0 && data.gstMode === "inclusive"
-        ? "Subtotal (GST incl.)"
-        : "Subtotal",
-      receiptMoney(netSubtotal),
-    ),
-    gstRate > 0 ? row("GST mode", gstModeLabel) : "",
-    gstRate > 0
-      ? row(`SGST ${(gstRate / 2).toFixed(2)}%`, `Rs.${formatGstAmount(gstSplit.sgstAmount)}`)
-      : "",
-    gstRate > 0
-      ? row(`CGST ${(gstRate / 2).toFixed(2)}%`, `Rs.${formatGstAmount(gstSplit.cgstAmount)}`)
-      : "",
+    ...(data.business === "Auto Gamma"
+      ? [
+          row(
+            `Gross Amount${invoiceCalculation.summary.gstMode === "inclusive" ? " (incl. GST)" : ""}`,
+            `Rs.${formatGstAmount(invoiceCalculation.summary.grossAmount)}`,
+          ),
+          ...(invoiceCalculation.summary.gstMode === "inclusive"
+            ? [row("Prices are inclusive of GST", "")]
+            : []),
+          row("Discount", `- Rs.${formatGstAmount(invoiceCalculation.summary.discountAmount)}`),
+          row("Taxable Value", `Rs.${formatGstAmount(invoiceCalculation.summary.taxableValue)}`),
+          ...(gstRate > 0
+            ? [
+                row(`CGST @ ${(gstRate / 2).toFixed(2)}%`, `Rs.${formatGstAmount(invoiceCalculation.summary.cgstAmount)}`),
+                row(`SGST @ ${(gstRate / 2).toFixed(2)}%`, `Rs.${formatGstAmount(invoiceCalculation.summary.sgstAmount)}`),
+              ]
+            : []),
+        ]
+      : [
+          row("Base amount", receiptMoney(baseAmount)),
+          laborCharge ? row("Labor charges", receiptMoney(laborCharge)) : "",
+          discount ? row("Discount", `- ${receiptMoney(discount)}`) : "",
+          row("Subtotal", receiptMoney(invoiceCalculation.summary.taxableValue)),
+        ]),
     doubleDivider,
-    `${boldOn}${row("GRAND TOTAL", receiptMoney(data.totalAmount))}${boldOff}`,
+    `${boldOn}${row("GRAND TOTAL", `Rs.${formatGstAmount(invoiceCalculation.grandTotal)}`)}${boldOff}`,
     doubleDivider,
     sectionHeading("PAYMENT DETAILS"),
     row("Paid", receiptMoney(paidAmount)),

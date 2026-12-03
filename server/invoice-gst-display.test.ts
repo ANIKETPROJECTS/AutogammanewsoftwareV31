@@ -24,7 +24,7 @@ for (const gstMode of ["inclusive", "exclusive", undefined] as const) {
       }).toString("latin1");
 
       assert.doesNotMatch(pdf, /GST/);
-      assert.match(pdf, /SubTotal/);
+  assert.match(pdf, /Subtotal/i);
       assert.match(pdf, /INR 5,000/);
     });
 
@@ -47,13 +47,18 @@ for (const gstMode of ["inclusive", "exclusive"] as const) {
       ...invoice, business: "Auto Gamma", gstMode, totalAmount,
     }).toString("latin1");
 
-    assert.match(pdf, /SGST: 9\.00%/);
-    assert.match(pdf, /CGST: 9\.00%/);
-    assert.match(pdf, /INR 450/);
+    assert.match(pdf, /SGST @ 9\.00%/);
+    assert.match(pdf, /CGST @ 9\.00%/);
+    const componentAmount = gstMode === "inclusive" ? "381\\.35" : "450\\.00";
+    assert.match(pdf, new RegExp(`INR ${componentAmount}`));
     assert.match(pdf, /TEST-CUSTOMER-GSTIN/);
-    assert.match(pdf, gstMode === "inclusive" ? /INR 5,000/ : /INR 5,900/);
-    if (gstMode === "inclusive") assert.match(pdf, /GST included/);
-    else assert.doesNotMatch(pdf, /GST included/);
+    assert.match(pdf, gstMode === "inclusive" ? /INR 5,000\.00/ : /INR 5,900\.00/);
+    if (gstMode === "inclusive") {
+      assert.match(pdf, /Gross Amount \(incl\. GST\)/);
+      assert.match(pdf, /Prices are inclusive of GST/);
+    } else {
+      assert.doesNotMatch(pdf, /Prices are inclusive of GST/);
+    }
   });
 
   test(`Auto Gamma ${gstMode} thermal receipt preserves GST wording and totals`, () => {
@@ -62,12 +67,17 @@ for (const gstMode of ["inclusive", "exclusive"] as const) {
       ...invoice, business: "Auto Gamma", gstMode, totalAmount,
     });
 
-    assert.match(receipt, /SGST 9\.00%/);
-    assert.match(receipt, /CGST 9\.00%/);
-    assert.match(receipt, /Rs\.450/);
+    assert.match(receipt, /SGST @ 9\.00%/);
+    assert.match(receipt, /CGST @ 9\.00%/);
+    const componentAmount = gstMode === "inclusive" ? "381\\.35" : "450\\.00";
+    assert.match(receipt, new RegExp(`Rs\\.${componentAmount}`));
     assert.match(receipt, /TEST-CUSTOMER-GSTIN/);
-    assert.match(receipt, gstMode === "inclusive" ? /Rs\.5,000/ : /Rs\.5,900/);
-    if (gstMode === "inclusive") assert.match(receipt, /GST incl\./);
-    else assert.doesNotMatch(receipt, /GST incl\./);
+    assert.match(receipt, gstMode === "inclusive" ? /Rs\.5,000\.00/ : /Rs\.5,900\.00/);
+    if (gstMode === "inclusive") {
+      assert.match(receipt, /Gross Amount \(incl\. GST\)/);
+      assert.match(receipt, /Prices are inclusive of GST/);
+    } else {
+      assert.doesNotMatch(receipt, /Prices are inclusive of GST/);
+    }
   });
 }

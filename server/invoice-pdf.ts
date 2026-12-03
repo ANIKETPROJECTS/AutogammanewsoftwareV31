@@ -1,4 +1,4 @@
-import { calculateGstAmounts, splitGstAmount, formatGstAmount } from "@shared/gst";
+import { calculateInvoice, formatGstAmount } from "@shared/gst";
 import { complimentaryInvoiceNote, invoiceServiceItems } from "@shared/invoice-display";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -9,6 +9,12 @@ type PdfInvoiceItem = {
   quantity?: number;
   price?: number;
   type?: string;
+  discount?: number;
+  invoiceDiscountAllocation?: number;
+  taxableValue?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  totalAmount?: number;
   category?: string;
   hsnCode?: string;
   warranty?: string;
@@ -34,6 +40,9 @@ type PdfInvoice = {
   laborCharge?: number;
   gstPercentage?: number;
   gstMode?: string;
+  taxableValue?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
   gstAmount: number;
   totalAmount: number;
   date: string;
@@ -382,55 +391,76 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
     for (const noteLine of wrapText(complimentaryNote, 100)) text(noteLine, 50, 8, 12);
   }
 
-  const laborCharge = Number(invoice.laborCharge) || 0;
   const discount = Number(invoice.discount) || 0;
-  const grandTotal = Math.max(0, Number(invoice.subtotal) - discount);
   const gstRate = invoice.business === "AGNX" ? 0 : Number(invoice.gstPercentage) || 0;
-  const gstIncluded = invoice.business === "Auto Gamma" && (
-    invoice.gstMode === "inclusive" ||
-    (invoice.gstMode !== "exclusive" &&
-      gstRate > 0 &&
-      Math.abs((Number(invoice.totalAmount) || grandTotal) - grandTotal) < 0.01)
-  );
-  const gst = calculateGstAmounts(grandTotal, gstRate, gstIncluded ? "inclusive" : "exclusive");
-  const displayedSubtotal = gstIncluded ? grandTotal : gst.taxableSubtotal;
-  const { sgstAmount, cgstAmount } = splitGstAmount(gst.gstAmount);
+  const invoiceCalculation = calculateInvoice({
+    items: invoice.items?.length ? invoice.items : [{ price: Math.max(0, Number(invoice.subtotal) || 0) }],
+    discount,
+    gstRate,
+    gstMode: invoice.gstMode || "exclusive",
+  });
 
   ensureSpace(150);
   y -= 14;
   const summaryX = 325;
-  const summaryRows = 2 + (laborCharge > 0 ? 1 : 0) + (discount > 0 ? 1 : 0) + (gstRate > 0 ? 2 : 0);
+  const isAutoGamma = invoice.business === "Auto Gamma";
+  const summaryRows = isAutoGamma
+    ? 4 + (invoiceCalculation.summary.gstRate > 0 ? 2 : 0) + (invoiceCalculation.summary.gstMode === "inclusive" ? 1 : 0)
+    : 3 + (discount > 0 ? 1 : 0) + (Number(invoice.laborCharge) > 0 ? 1 : 0);
   const summaryHeight = summaryRows * 15 + 28;
   pages[pageIndex].push(
     `0.97 0.98 0.99 rg 315 ${y - summaryHeight + 9} 230 ${summaryHeight} re f 0 0 0 rg`,
   );
-  textAt("Base Amount", summaryX, y, 8);
-  textAt(money(Math.max(0, Number(invoice.subtotal) - laborCharge)), 465, y, 8, true);
-  y -= 15;
-  if (laborCharge > 0) {
-    textAt("Labor Charges", summaryX, y, 8);
-    textAt(money(laborCharge), 465, y, 8, true);
+  if (isAutoGamma) {
+    const { summary } = invoiceCalculation;
+    textAt(
+      `Gross Amount${summary.gstMode === "inclusive" ? " (incl. GST)" : ""}`,
+      summaryX,
+      y,
+      8,
+    );
+    textAt(`INR ${formatGstAmount(summary.grossAmount)}`, 465, y, 8, true);
     y -= 15;
-  }
-  if (discount > 0) {
+    if (summary.gstMode === "inclusive") {
+      textAt("Prices are inclusive of GST", summaryX, y, 7);
+      y -= 15;
+    }
     textAt("Discount", summaryX, y, 8);
-    textAt(`(-) ${money(discount)}`, 465, y, 8, true);
+    textAt(`(-) INR ${formatGstAmount(summary.discountAmount)}`, 465, y, 8, true);
     y -= 15;
-  }
-  textAt(`SubTotal${gstIncluded ? " (GST included)" : ""}`, summaryX, y, 8);
-  textAt(money(displayedSubtotal), 465, y, 8, true);
-  y -= 15;
-  if (gstRate > 0) {
-    textAt(`(+) SGST: ${(gstRate / 2).toFixed(2)}%`, summaryX, y, 8);
-    textAt(`INR ${formatGstAmount(sgstAmount)}`, 465, y, 8, true);
+    textAt("Taxable Value", summaryX, y, 8);
+    textAt(`INR ${formatGstAmount(summary.taxableValue)}`, 465, y, 8, true);
     y -= 15;
-    textAt(`(+) CGST: ${(gstRate / 2).toFixed(2)}%`, summaryX, y, 8);
-    textAt(`INR ${formatGstAmount(cgstAmount)}`, 465, y, 8, true);
-    y -= 17;
+    if (gstRate > 0) {
+      textAt(`CGST @ ${(gstRate / 2).toFixed(2)}%`, summaryX, y, 8);
+      textAt(`INR ${formatGstAmount(summary.cgstAmount)}`, 465, y, 8, true);
+      y -= 15;
+      textAt(`SGST @ ${(gstRate / 2).toFixed(2)}%`, summaryX, y, 8);
+      textAt(`INR ${formatGstAmount(summary.sgstAmount)}`, 465, y, 8, true);
+      y -= 17;
+    }
+  } else {
+    const laborCharge = Number(invoice.laborCharge) || 0;
+    textAt("Base Amount", summaryX, y, 8);
+    textAt(money(Math.max(0, Number(invoice.subtotal) - laborCharge)), 465, y, 8, true);
+    y -= 15;
+    if (laborCharge > 0) {
+      textAt("Labor Charges", summaryX, y, 8);
+      textAt(money(laborCharge), 465, y, 8, true);
+      y -= 15;
+    }
+    if (discount > 0) {
+      textAt("Discount", summaryX, y, 8);
+      textAt(`(-) ${money(discount)}`, 465, y, 8, true);
+      y -= 15;
+    }
+    textAt("Subtotal", summaryX, y, 8);
+    textAt(money(invoiceCalculation.summary.taxableValue), 465, y, 8, true);
+    y -= 15;
   }
   pages[pageIndex].push("0.86 0.15 0.15 rg");
   textAt("GRAND TOTAL", summaryX, y, 11, true);
-  textAt(`INR ${Math.round(gst.totalAmount).toLocaleString("en-IN")}`, 445, y, 11, true);
+  textAt(`INR ${formatGstAmount(invoiceCalculation.grandTotal)}`, 445, y, 11, true);
   pages[pageIndex].push("0 0 0 rg");
   y -= 22;
 

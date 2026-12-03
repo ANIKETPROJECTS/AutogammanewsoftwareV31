@@ -1,7 +1,7 @@
 import { Layout } from "@/components/layout/layout";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Invoice, InvoiceItem } from "@shared/schema";
-import { calculateGstAmounts, formatGstAmount, splitGstAmount } from "@shared/gst";
+import { calculateInvoice, formatGstAmount } from "@shared/gst";
 import { complimentaryInvoiceNote, invoiceServiceItems, escapeInvoiceHtml } from "@shared/invoice-display";
 import { PAYMENT_METHODS, LEGACY_PAYMENT_METHODS } from "@shared/payment-methods";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -125,6 +125,18 @@ function getInvoiceRemaining(invoice: Invoice, additionalPaid = 0) {
       getInvoicePaidAmount(invoice) -
       roundInvoiceCurrency(additionalPaid),
   );
+}
+
+function getInvoiceGstCalculation(invoice: Invoice) {
+  const items = invoice.items?.length
+    ? invoice.items
+    : [{ name: "Invoice total", price: invoice.subtotal || 0, quantity: 1, type: "Service" as const }];
+  return calculateInvoice({
+    items,
+    discount: invoice.discount || 0,
+    gstRate: invoice.business === "Auto Gamma" ? invoice.gstPercentage || 0 : 0,
+    gstMode: invoice.gstMode || "exclusive",
+  });
 }
 
 function InvoiceHeader({
@@ -263,10 +275,9 @@ export function PrintableInvoice({
   documentType?: "invoice" | "quotation";
 }) {
   const businessInfo = BUSINESS_INFO[invoice.business];
-  const gstPercentage = invoice.gstPercentage ?? 0;
-  const halfGst = gstPercentage / 2;
   const discount = invoice.discount || 0;
-  const laborCharge = invoice.laborCharge || 0;
+  const invoiceCalculation = getInvoiceGstCalculation(invoice);
+  const gstPercentage = invoice.business === "Auto Gamma" ? invoice.gstPercentage ?? 0 : 0;
   const nonLaborItems = invoiceServiceItems(invoice.items);
   const complimentaryNote = complimentaryInvoiceNote(invoice.items);
   const invoicePayments = (invoice.payments || []).filter(payment => Number(payment.amount) > 0);
@@ -399,77 +410,70 @@ export function PrintableInvoice({
       {/* Summary Section */}
       <div className="flex justify-end">
         <div className="w-full max-w-sm space-y-2 bg-slate-50 p-4 rounded-lg">
-          <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
-            <span className="font-medium">Base Amount</span>
-            <span className="font-bold">₹{(invoice.subtotal - laborCharge).toLocaleString()}</span>
-          </div>
-
-          {laborCharge > 0 && (
-            <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
-              <span className="font-medium">Labor Charges</span>
-              <span className="font-bold">₹{laborCharge.toLocaleString()}</span>
-            </div>
-          )}
-          
-          {discount > 0 && (
-            <div className="flex justify-between text-green-600 pb-2 border-b border-slate-200">
-              <span className="font-medium">Discount</span>
-              <span className="font-bold">(-) ₹{discount.toLocaleString()}</span>
-            </div>
-          )}
-
-          {(() => {
-            const grandTotal = invoice.subtotal - (invoice.discount || 0);
-            // AGNX is not GST-registered — never show GST regardless of stored value
-            const gstRate = invoice.business === "AGNX" ? 0 : (invoice.gstPercentage ?? 0);
-            const isGstIncluded = invoice.business === "Auto Gamma" && (
-              invoice.gstMode === "inclusive" ||
-              (invoice.gstMode !== "exclusive" &&
-              gstRate > 0 &&
-              Math.abs((invoice.totalAmount ?? grandTotal) - grandTotal) < 0.01)
-            );
-            const {
-              taxableSubtotal,
-              gstAmount,
-              totalAmount,
-            } = calculateGstAmounts(
-              grandTotal,
-              gstRate,
-              isGstIncluded ? "inclusive" : "exclusive",
-            );
-            const displayedSubtotal = isGstIncluded ? grandTotal : taxableSubtotal;
-            const { sgstAmount, cgstAmount } = splitGstAmount(gstAmount);
-
-            return (
-              <>
+          {invoice.business === "Auto Gamma" ? (
+            <>
+              <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
+                <span className="font-medium">
+                  Gross Amount{invoiceCalculation.summary.gstMode === "inclusive" ? " (incl. GST)" : ""}
+                </span>
+                <span className="font-bold">₹{formatGstAmount(invoiceCalculation.summary.grossAmount)}</span>
+              </div>
+              {invoiceCalculation.summary.gstMode === "inclusive" && (
+                <p className="text-xs text-slate-500">Prices are inclusive of GST</p>
+              )}
+              <div className="flex justify-between text-green-600 pb-2 border-b border-slate-200">
+                <span className="font-medium">Discount</span>
+                <span className="font-bold">(-) ₹{formatGstAmount(invoiceCalculation.summary.discountAmount)}</span>
+              </div>
+              <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
+                <span className="font-medium">Taxable Value</span>
+                <span className="font-bold">₹{formatGstAmount(invoiceCalculation.summary.taxableValue)}</span>
+              </div>
+              {gstPercentage > 0 && (
+                <>
+                  <div className="flex justify-between text-slate-600">
+                    <span className="font-medium">CGST @ {(gstPercentage / 2).toFixed(2)}%</span>
+                    <span className="font-bold">₹{formatGstAmount(invoiceCalculation.summary.cgstAmount)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
+                    <span className="font-medium">SGST @ {(gstPercentage / 2).toFixed(2)}%</span>
+                    <span className="font-bold">₹{formatGstAmount(invoiceCalculation.summary.sgstAmount)}</span>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between items-center pt-2 text-xl font-black text-red-600">
+                <span className="uppercase tracking-tighter">Grand Total</span>
+                <span>₹{formatGstAmount(invoiceCalculation.grandTotal)}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
+                <span className="font-medium">Base Amount</span>
+                <span className="font-bold">₹{formatGstAmount(invoiceCalculation.summary.grossAmount - (invoice.laborCharge || 0))}</span>
+              </div>
+              {(invoice.laborCharge || 0) > 0 && (
                 <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
-                  <span className="font-medium">
-                    SubTotal{isGstIncluded ? " (GST included)" : ""}
-                  </span>
-                  <span className="font-bold">₹{Math.round(displayedSubtotal).toLocaleString()}</span>
+                  <span className="font-medium">Labor Charges</span>
+                  <span className="font-bold">₹{formatGstAmount(invoice.laborCharge || 0)}</span>
                 </div>
-
-                {gstRate > 0 && (
-                  <>
-                    <div className="flex justify-between text-slate-600">
-                      <span className="font-medium">(+) SGST: {(gstRate / 2).toFixed(2)}%</span>
-                      <span className="font-bold">₹{formatGstAmount(sgstAmount)}</span>
-                    </div>
-
-                    <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
-                      <span className="font-medium">(+) CGST: {(gstRate / 2).toFixed(2)}%</span>
-                      <span className="font-bold">₹{formatGstAmount(cgstAmount)}</span>
-                    </div>
-                  </>
-                )}
-
-                <div className="flex justify-between items-center pt-2 text-xl font-black text-red-600">
-                  <span className="uppercase tracking-tighter">Grand Total</span>
-                  <span>₹{Math.round(totalAmount).toLocaleString()}</span>
+              )}
+              {discount > 0 && (
+                <div className="flex justify-between text-green-600 pb-2 border-b border-slate-200">
+                  <span className="font-medium">Discount</span>
+                  <span className="font-bold">(-) ₹{formatGstAmount(discount)}</span>
                 </div>
-              </>
-            );
-          })()}
+              )}
+              <div className="flex justify-between text-slate-600 pb-2 border-b border-slate-200">
+                <span className="font-medium">Subtotal</span>
+                <span className="font-bold">₹{formatGstAmount(invoiceCalculation.grandTotal)}</span>
+              </div>
+              <div className="flex justify-between items-center pt-2 text-xl font-black text-red-600">
+                <span className="uppercase tracking-tighter">Grand Total</span>
+                <span>₹{formatGstAmount(invoiceCalculation.grandTotal)}</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
