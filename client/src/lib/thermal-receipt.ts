@@ -100,16 +100,12 @@ export function buildThermalReceipt(data: ThermalReceiptData): string {
   const discount = Math.max(0, Number(data.discount) || 0);
   const laborCharge = Math.max(0, Number(data.laborCharge) || 0);
   const baseAmount = Math.max(0, Number(data.subtotal || 0) - laborCharge);
-  const gstRate = data.business === "Auto Gamma" ? Number(data.gstPercentage) || 0 : 0;
-  const calculationItems = [
-    ...data.items,
-    ...(laborCharge > 0 ? [{ name: "Labor Charge", price: laborCharge, quantity: 1 }] : []),
-  ];
   const invoiceCalculation = calculateInvoice({
-    items: calculationItems,
+    items: data.items,
     discount,
     gstRate,
     gstMode: data.gstMode || "exclusive",
+    laborCharge,
   });
   const businessProfile = data.business === "Auto Gamma"
     ? {

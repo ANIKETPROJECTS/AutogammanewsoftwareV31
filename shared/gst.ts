@@ -4,6 +4,7 @@ export type InvoiceCalculationItem = {
   price: number;
   quantity?: number;
   discount?: number;
+  type?: string;
 };
 
 export type InvoiceCalculationInput = {
@@ -11,6 +12,7 @@ export type InvoiceCalculationInput = {
   discount?: number;
   gstRate: number;
   gstMode: GstMode | string;
+  laborCharge?: number;
 };
 
 function safeInteger(value: number): number {
@@ -89,7 +91,17 @@ export function calculateInvoice<T extends InvoiceCalculationItem>(
 ) {
   const gstMode: GstMode = input.gstMode === "inclusive" ? "inclusive" : "exclusive";
   const rate = rateFraction(Number(input.gstRate) || 0);
-  const lines = input.items.map((item) => {
+  const sourceItems = [...input.items];
+  const laborCharge = Math.max(0, Number(input.laborCharge) || 0);
+  if (laborCharge > 0 && !sourceItems.some((item) => item.type === "Labor")) {
+    sourceItems.push({
+      name: "Labor Charge",
+      price: laborCharge,
+      quantity: 1,
+      type: "Labor",
+    } as unknown as T);
+  }
+  const lines = sourceItems.map((item) => {
     const unitPricePaise = amountToPaise(item.price);
     const quantity = decimalFraction(item.quantity ?? 1);
     const grossPaise = roundHalfUp(
@@ -158,8 +170,8 @@ export function calculateInvoice<T extends InvoiceCalculationItem>(
         line.taxablePaise += 1;
         taxPaise -= 1;
       }
-      line.cgstPaise = taxPaise / 2n;
-      line.sgstPaise = taxPaise / 2n;
+      line.cgstPaise = taxPaise / 2;
+      line.sgstPaise = taxPaise / 2;
       line.totalPaise = netPaise;
     } else {
       line.taxablePaise = netPaise;

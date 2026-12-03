@@ -7,7 +7,7 @@ import { deflateSync, inflateSync } from "node:zlib";
 type PdfInvoiceItem = {
   name?: string;
   quantity?: number;
-  price?: number;
+  price: number;
   type?: string;
   discount?: number;
   invoiceDiscountAllocation?: number;
@@ -398,6 +398,7 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
     discount,
     gstRate,
     gstMode: invoice.gstMode || "exclusive",
+    laborCharge: invoice.laborCharge,
   });
 
   ensureSpace(150);

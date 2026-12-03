@@ -696,6 +696,7 @@ function calculateStoredInvoiceAmounts(invoice: any) {
     discount: invoice.discount,
     gstRate: gstPercentage,
     gstMode: invoice.gstMode || "exclusive",
+    laborCharge: invoice.laborCharge,
   });
   return {
     items: calculation.lines,

@@ -130,12 +130,13 @@ function getInvoiceRemaining(invoice: Invoice, additionalPaid = 0) {
 function getInvoiceGstCalculation(invoice: Invoice) {
   const items = invoice.items?.length
     ? invoice.items
-    : [{ name: "Invoice total", price: invoice.subtotal || 0, quantity: 1, type: "Service" as const }];
+    : [{ name: "Invoice total", price: invoice.subtotal || 0, quantity: 1, discount: 0, type: "Service" as const }];
   return calculateInvoice({
     items,
     discount: invoice.discount || 0,
     gstRate: invoice.business === "Auto Gamma" ? invoice.gstPercentage || 0 : 0,
     gstMode: invoice.gstMode || "exclusive",
+    laborCharge: invoice.laborCharge,
   });
 }
 

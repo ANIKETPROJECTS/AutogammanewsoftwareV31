@@ -477,7 +477,7 @@ export const invoiceItemSchema = z.object({
   name: z.string(),
   price: z.number(),
   quantity: z.number().optional().default(1),
-  discount: z.number().optional().default(0),
+  discount: z.number().optional(),
   invoiceDiscountAllocation: z.number().optional(),
   taxableValue: z.number().optional(),
   cgstAmount: z.number().optional(),

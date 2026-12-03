@@ -3,13 +3,11 @@ name: GST pricing contract
 description: Business rule for GST-inclusive and GST-exclusive job-card and invoice totals.
 ---
 
-The GST mode must travel with the job card and generated invoice. In both modes, calculate GST directly as `subtotal * rate / 100`. `exclusive` adds that GST to the subtotal; `inclusive` keeps the entered subtotal as the final total while showing the directly calculated GST as included. Records created before GST mode existed default to `exclusive`.
+For Auto Gamma invoices, use paise-based invoice math. An invoice-wide discount is allocated proportionally by line gross amount, with the final eligible line absorbing the remainder; line discounts are applied too. Exclusive GST is added to taxable value. Inclusive GST is extracted from each discounted line, with line-rounding reconciled to the invoice-level taxable total so the invoice total balances and CGST equals SGST. Save the calculated taxable value, component taxes, rate, mode, and grand total with the invoice. Existing invoices without a mode default to `exclusive`.
 
-When GST is split into SGST and CGST for display, round the combined GST to the nearest rupee and divide it equally between both components. Preserve `.50` when the rounded amount is odd; never assign the extra rupee to only one component.
+**Why:** The user corrected the earlier inclusive-GST convention because the printed invoice showed GST amounts that did not add up to its grand total. Their acceptance examples require ₹850 inclusive of 18% GST to contain ₹720.34 taxable value and ₹64.83 each for CGST and SGST.
 
-**Why:** The business explicitly treats a ₹100 GST-inclusive subtotal at 18% as containing ₹18 GST while keeping the customer total at ₹100. This is the required accounting convention even though tax-extraction formulas may differ.
-
-**How to apply:** Keep the mode-aware calculation and equal GST split consistent in job-card previews, POS summaries and receipts, business payment totals, invoice creation/update, and invoice display/export. Auto Gamma inclusive invoice summaries should label the subtotal as GST included.
+**How to apply:** Use the shared invoice calculator for Auto Gamma invoice creation/updates, preview, PDF, thermal receipt, WhatsApp PDF, and stored totals. For inclusive mode show gross amount, discount, taxable value, CGST, SGST, and grand total; label gross as GST-inclusive and note that prices include GST. Keep AGNX invoices free of GST wording and preserve unrelated POS/vendor/resell rules unless explicitly requested.
 
 AGNX invoices must not mention GST, including “GST included” or other tax wording, when a bill is split between Auto Gamma and AGNX. Auto Gamma retains its GST behavior; AGNX has no GST.
 
