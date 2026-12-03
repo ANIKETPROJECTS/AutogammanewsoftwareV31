@@ -46,6 +46,7 @@ import {
   isAccessoryOnlyJobCard,
 } from "@shared/schema";
 import { calculateInvoice } from "@shared/gst";
+import { formatInvoiceNumber, getInvoiceNumberBase, getNextInvoiceSequence } from "@shared/invoice-numbering";
 import { createInvoiceJobCardMatcher } from "./ppf-follow-up-matcher";
 import session from "express-session";
 // @ts-ignore
@@ -699,6 +700,25 @@ const invoiceMongoSchema = new mongoose.Schema({
 });
 
 export const InvoiceModel = mongoose.model("Invoice", invoiceMongoSchema);
+
+async function generateInvoiceNumber(business: string, dateValue?: string | Date) {
+  const prefix = business === "Auto Gamma" ? "AG" : business === "AGNX" ? "AGNX" : null;
+  if (!prefix) {
+    throw new Error(`Cannot generate invoice number for unsupported business: ${business || "unknown"}`);
+  }
+  const date = dateValue
+    ? dateValue instanceof Date ? dateValue : new Date(dateValue)
+    : new Date();
+  const base = getInvoiceNumberBase(prefix, date);
+  const matchingInvoices = await InvoiceModel.find({
+    invoiceNo: { $regex: `^${base}-\\d+$` },
+  }).select("invoiceNo").lean();
+  const sequence = getNextInvoiceSequence(
+    matchingInvoices.map((invoice: any) => String(invoice.invoiceNo)),
+    base,
+  );
+  return formatInvoiceNumber(prefix, date, sequence);
+}
 
 function calculateStoredInvoiceAmounts(invoice: any) {
   const gstPercentage = invoice.business === "Auto Gamma"
@@ -2070,7 +2090,6 @@ export class MongoStorage implements IStorage {
 
     // Generate invoices for new job card
     const businesses = ["Auto Gamma", "AGNX"] as const;
-    const yearInvoice = new Date().getFullYear();
     const invoiceNumbers: string[] = [];
     const invoiceNumbersByBusiness: Record<string, string> = {};
 
@@ -2183,18 +2202,8 @@ export class MongoStorage implements IStorage {
         const { gstAmount, taxableValue, cgstAmount, sgstAmount, grossAmount, invoiceDiscountAmount } = invoiceCalculation.summary;
         const invoiceTotalAmount = invoiceCalculation.grandTotal;
 
-        const bizPrefix = biz === "Auto Gamma" ? "AG" : "AGNX";
-        const invoiceMonthStr = (j.date ? new Date(j.date) : new Date()).toISOString().slice(0, 7); // YYYY-MM
-        const lastInvoiceCreate = await InvoiceModel.findOne({
-          invoiceNo: { $regex: `^${bizPrefix}-${invoiceMonthStr}-\\d{3}$` }
-        }).sort({ invoiceNo: -1 });
-        let nextNumCreate = 1;
-        if (lastInvoiceCreate) {
-          const parts = lastInvoiceCreate.invoiceNo.split("-");
-          const lastNum = parseInt(parts[parts.length - 1], 10);
-          if (!isNaN(lastNum)) nextNumCreate = lastNum + 1;
-        }
-        const invoiceNo = `${bizPrefix}-${invoiceMonthStr}-${nextNumCreate.toString().padStart(3, "0")}`;
+        const invoiceDate = j.date ? new Date(j.date) : new Date();
+        const invoiceNo = await generateInvoiceNumber(biz, invoiceDate);
 
         // Per-business payments take priority; fall back to single-business global payments
         const perBizPayCreate = (jobCard as any).perBusinessPayments?.[biz];
@@ -2850,18 +2859,8 @@ export class MongoStorage implements IStorage {
           }
 
           // Create new invoice if it doesn't exist
-          const bizPrefix = biz === "Auto Gamma" ? "AG" : "AGNX";
-          const updateMonthStr = (j.date ? new Date(j.date) : new Date()).toISOString().slice(0, 7); // YYYY-MM
-          const lastInvoiceUpdate = await InvoiceModel.findOne({
-            invoiceNo: { $regex: `^${bizPrefix}-${updateMonthStr}-\\d{3}$` }
-          }).sort({ invoiceNo: -1 });
-          let nextNumUpdate = 1;
-          if (lastInvoiceUpdate) {
-            const parts = lastInvoiceUpdate.invoiceNo.split("-");
-            const lastNum = parseInt(parts[parts.length - 1], 10);
-            if (!isNaN(lastNum)) nextNumUpdate = lastNum + 1;
-          }
-          const invoiceNo = `${bizPrefix}-${updateMonthStr}-${nextNumUpdate.toString().padStart(3, "0")}`;
+          const invoiceDate = j.date ? new Date(j.date) : new Date();
+          const invoiceNo = await generateInvoiceNumber(biz, invoiceDate);
 
           // Per-business payments take priority; fall back to single-business global payments
           const perBizPayNew = (jobCard as any).perBusinessPayments?.[biz];
@@ -3363,8 +3362,12 @@ export class MongoStorage implements IStorage {
   }
 
   async createInvoice(invoice: any): Promise<Invoice> {
-    const calculatedInvoice = calculateStoredInvoiceAmounts(invoice);
-    const inv = new InvoiceModel({ ...invoice, ...calculatedInvoice });
+    const invoiceWithNumber = {
+      ...invoice,
+      invoiceNo: await generateInvoiceNumber(invoice.business, invoice.date),
+    };
+    const calculatedInvoice = calculateStoredInvoiceAmounts(invoiceWithNumber);
+    const inv = new InvoiceModel({ ...invoiceWithNumber, ...calculatedInvoice });
     await inv.save();
     const obj = inv.toObject();
     return {

@@ -52,9 +52,9 @@ function AdminTools() {
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="border rounded-md p-3 space-y-2">
-          <p className="text-xs font-semibold text-slate-700">Re-number Invoices</p>
+          <p className="text-xs font-semibold text-slate-700">Financial-Year Invoice Numbers</p>
           <p className="text-xs text-muted-foreground">
-            Converts all invoice numbers to the new <span className="font-mono bg-slate-100 px-1 rounded">AG-YYYY-MM-DD-NN</span> date-based format. Safe to run multiple times.
+            Converts AG and AGNX invoice numbers to <span className="font-mono bg-slate-100 px-1 rounded">AG-2026-27-11-037</span>, preserving month and sequence where possible. Safe to rerun.
           </p>
           {migrationResult && (
             <p className="text-xs text-green-700 bg-green-50 rounded p-2 border border-green-100">{migrationResult}</p>
@@ -64,7 +64,7 @@ function AdminTools() {
             size="sm"
             className="w-full gap-2 text-xs"
             onClick={() => {
-              if (confirm("This will re-number all invoices. Continue?")) {
+              if (confirm("This will change existing AG and AGNX invoice numbers to the financial-year format. Continue?")) {
                 setMigrationResult(null);
                 migrateMutation.mutate();
               }

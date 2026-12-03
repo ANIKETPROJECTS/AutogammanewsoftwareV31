@@ -36,6 +36,7 @@ import { join } from "node:path";
 import { createInvoicePdf } from "./invoice-pdf";
 import { purchaseItemsNeedMasterSync } from "@shared/vendor-purchase-cost";
 import { getResellStockChanges, type ResellStockChange } from "@shared/resell-inventory";
+import { planInvoiceFinancialYearMigration } from "@shared/invoice-numbering";
 import {
   getItemSellCost,
   getVendorItemPurchaseCost,
@@ -909,63 +910,30 @@ async function seedHsnCodes() {
 }
 
 /**
- * Migrates old daily-format invoice numbers (e.g. AG-2026-07-15-01)
- * to the new monthly-format (e.g. AG-2026-07-001).
- * Safe to run repeatedly — only touches invoices still in the old format.
- * Runs automatically on every server start so client VPS deployments
- * get the conversion applied without any manual step.
+ * Migrates old AG/AGNX daily and monthly invoice numbers to financial-year
+ * format. Monthly sequence numbers are retained when available. Safe to rerun.
  */
-async function migrateInvoicesToMonthlyFormat(): Promise<number> {
+async function migrateInvoicesToFinancialYearFormat(): Promise<number> {
   if (mongoose.connection.readyState !== 1) return 0;
   const InvoiceModel = mongoose.model("Invoice");
+  const invoices = await InvoiceModel.find().select("_id invoiceNo").lean() as any[];
+  const changes = planInvoiceFinancialYearMigration(invoices.map((invoice) => ({
+    id: String(invoice._id),
+    invoiceNo: String(invoice.invoiceNo || ""),
+  })));
+  if (changes.length === 0) return 0;
 
-  // Old format: AG-YYYY-MM-DD-NN (4 dashes for AG, 4 dashes for AGNX)
-  // Detected by having exactly 5 segments when split on "-" for AG prefix,
-  // or exactly 5 segments for AGNX prefix (AGNX-YYYY-MM-DD-NN = 5 segments)
-  const oldFormatRegex = /^(AG|AGNX)-\d{4}-\d{2}-\d{2}-\d+$/;
-  const allInvoices = await InvoiceModel.find().sort({ invoiceNo: 1 }) as any[];
-  const oldFormatInvoices = allInvoices.filter((inv: any) => oldFormatRegex.test(inv.invoiceNo || ""));
-
-  if (oldFormatInvoices.length === 0) return 0;
-
-  // Group by bizPrefix + YYYY-MM (extracted from old invoice number)
-  const groups = new Map<string, any[]>();
-  for (const inv of oldFormatInvoices) {
-    const parts = (inv.invoiceNo as string).split("-");
-    // parts: ["AG","2026","07","15","01"] or ["AGNX","2026","07","15","01"]
-    const prefix = parts[0]; // AG or AGNX
-    const monthStr = `${parts[1]}-${parts[2]}`; // YYYY-MM
-    const key = `${prefix}:${monthStr}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(inv);
-  }
-
-  let updated = 0;
-  for (const [key, group] of Array.from(groups.entries())) {
-    const [prefix, monthStr] = key.split(":");
-    // Sort by original invoiceNo (lexicographic preserves YYYY-MM-DD-NN order correctly)
-    group.sort((a: any, b: any) => (a.invoiceNo as string).localeCompare(b.invoiceNo as string));
-
-    // Find the highest existing new-format number for this prefix+month (if any were already migrated)
-    const existingNewFormat = await InvoiceModel.findOne({
-      invoiceNo: { $regex: `^${prefix}-${monthStr}-\\d{3}$` }
-    }).sort({ invoiceNo: -1 }) as any;
-    let startAt = existingNewFormat
-      ? parseInt(existingNewFormat.invoiceNo.split("-").pop(), 10) + 1
-      : 1;
-
-    for (let i = 0; i < group.length; i++) {
-      const newNo = `${prefix}-${monthStr}-${(startAt + i).toString().padStart(3, "0")}`;
-      if (group[i].invoiceNo !== newNo) {
-        await InvoiceModel.findByIdAndUpdate(group[i]._id, { invoiceNo: newNo });
-        updated++;
-      }
-    }
-  }
-
-  if (updated > 0) {
-    console.log(`[invoice-migration] Converted ${updated} invoices to monthly format (YYYY-MM-NNN).`);
-  }
+  const result = await InvoiceModel.bulkWrite(
+    changes.map((change) => ({
+      updateOne: {
+        filter: { _id: change.id, invoiceNo: change.previousInvoiceNo },
+        update: { $set: { invoiceNo: change.invoiceNo } },
+      },
+    })),
+    { ordered: true },
+  );
+  const updated = result.modifiedCount || 0;
+  console.log(`[invoice-migration] Converted ${updated} AG/AGNX invoices to financial-year format.`);
   return updated;
 }
 
@@ -1268,7 +1236,7 @@ export async function registerRoutes(
   app: Express,
 ): Promise<Server> {
   await connectDB();
-  await migrateInvoicesToMonthlyFormat();
+  await migrateInvoicesToFinancialYearFormat();
   await migrateLegacyWhatsAppInquiries();
   await seedHsnCodes();
   await seedWhatsAppInquiryDevelopmentData();
@@ -3142,12 +3110,12 @@ app.use((req, res, next) => {
     res.json({ message: "Deleted" });
   });
 
-  // Migration: Re-number all existing invoices in new format AG-YYYY-MM-DD-NN
+  // Migration: Convert existing AG/AGNX invoice numbers to financial-year format
   app.post("/api/admin/migrate-invoice-numbers", async (req, res) => {
     if (!(req.session as any).userId) return res.sendStatus(401);
     try {
-      const updated = await migrateInvoicesToMonthlyFormat();
-      res.json({ message: `Migration complete. ${updated} invoices updated.` });
+      const updated = await migrateInvoicesToFinancialYearFormat();
+      res.json({ message: `Migration complete. ${updated} AG/AGNX invoices updated.` });
     } catch (e: any) {
       res.status(500).json({ message: e.message || "Migration failed" });
     }
