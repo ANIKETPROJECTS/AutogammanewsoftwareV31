@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { JobCard } from "@shared/schema";
+import { displayVehicleField } from "@shared/invoice-display";
 import { useRoute, useLocation } from "wouter";
 import { useState } from "react";
 import { 
@@ -345,7 +346,7 @@ export default function JobDetailsPage() {
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                   <div>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Make / Model</p>
-                    <p className="text-base font-semibold text-slate-800 capitalize">{job.make} {job.model}</p>
+                    <p className="text-base font-semibold text-slate-800 capitalize">{displayVehicleField(job.make)} / {displayVehicleField(job.model)}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vehicle Type</p>
@@ -353,11 +354,11 @@ export default function JobDetailsPage() {
                   </div>
                   <div>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Year</p>
-                    <p className="text-base font-semibold text-slate-800">{job.year || "NA"}</p>
+                    <p className="text-base font-semibold text-slate-800">{displayVehicleField(job.year)}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">License Plate</p>
-                    <p className="text-base font-semibold text-slate-800 uppercase">{job.licensePlate}</p>
+                    <p className="text-base font-semibold text-slate-800 uppercase">{displayVehicleField(job.licensePlate)}</p>
                   </div>
                 </div>
               </CardContent>

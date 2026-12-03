@@ -1,5 +1,5 @@
 import { calculateInvoice, formatGstAmount } from "@shared/gst";
-import { complimentaryInvoiceNote } from "@shared/invoice-display";
+import { complimentaryInvoiceNote, displayVehicleField, isAccessoryOnlyInvoice } from "@shared/invoice-display";
 
 export type ThermalReceiptItem = {
   name: string;
@@ -154,10 +154,12 @@ export function buildThermalReceipt(data: ThermalReceiptData): string {
     sectionHeading("BILL TO"),
     ...labeledLines("Name", data.customerName || "Walk-in customer"),
     ...(data.phone ? labeledLines("Phone", data.phone) : []),
-    ...(data.vehicleModel || data.vehicle
-      ? labeledLines("Model", data.vehicleModel || data.vehicle || "")
+    ...(data.vehicleModel || data.vehicle || isAccessoryOnlyInvoice(data.items)
+      ? labeledLines("Model", displayVehicleField(data.vehicleModel || data.vehicle))
       : []),
-    ...(data.licensePlate ? labeledLines("Plate", data.licensePlate) : []),
+    ...(data.licensePlate || isAccessoryOnlyInvoice(data.items)
+      ? labeledLines("Plate", displayVehicleField(data.licensePlate))
+      : []),
     ...(data.business === "Auto Gamma" && data.customerGstNumber
       ? labeledLines("GSTIN", data.customerGstNumber)
       : []),

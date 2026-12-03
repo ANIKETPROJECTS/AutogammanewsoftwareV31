@@ -2,7 +2,7 @@ import { Layout } from "@/components/layout/layout";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Invoice, InvoiceItem } from "@shared/schema";
 import { calculateInvoice, formatGstAmount } from "@shared/gst";
-import { complimentaryInvoiceNote, invoiceServiceItems, escapeInvoiceHtml } from "@shared/invoice-display";
+import { complimentaryInvoiceNote, displayVehicleField, escapeInvoiceHtml, invoiceServiceItems, isAccessoryOnlyInvoice } from "@shared/invoice-display";
 import { PAYMENT_METHODS, LEGACY_PAYMENT_METHODS } from "@shared/payment-methods";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -292,6 +292,7 @@ export function PrintableInvoice({
     invoice.licensePlate ||
     invoice.vehicleType,
   );
+  const showVehicleDetails = hasVehicleDetails || isAccessoryOnlyInvoice(invoice.items || []);
   
   return (
     <div className="print-invoice bg-white p-8" id={elementId}>
@@ -304,7 +305,7 @@ export function PrintableInvoice({
 
 
       {/* Bill To and Vehicle Details */}
-      <div className={`grid ${hasVehicleDetails ? "grid-cols-2" : "grid-cols-1"} gap-8 mb-6 bg-slate-50 p-4 rounded-lg`}>
+      <div className={`grid ${showVehicleDetails ? "grid-cols-2" : "grid-cols-1"} gap-8 mb-6 bg-slate-50 p-4 rounded-lg`}>
         <div className="space-y-2">
           <p className="text-xs font-bold text-red-600 uppercase tracking-widest">Bill To</p>
           <p className="text-xl font-bold text-slate-900">{invoice.customerName}</p>
@@ -352,14 +353,14 @@ export function PrintableInvoice({
             </div>
           )}
         </div>
-        {hasVehicleDetails && (
+        {showVehicleDetails && (
           <div className="text-right space-y-2">
             <p className="text-xs font-bold text-red-600 uppercase tracking-widest">Vehicle Details</p>
             <div className="text-sm space-y-1">
-              <p className="text-slate-600"><span className="font-semibold text-slate-700">Make / Model:</span> {invoice.vehicleMake || "-"} {invoice.vehicleModel || ""}</p>
-              <p className="text-slate-600"><span className="font-semibold text-slate-700">Year:</span> {invoice.vehicleYear || "-"}</p>
-              <p className="text-slate-600"><span className="font-semibold text-slate-700">License Plate:</span> {invoice.licensePlate || "-"}</p>
-              {invoice.vehicleType && <p className="text-slate-600"><span className="font-semibold text-slate-700">Type:</span> {invoice.vehicleType}</p>}
+              <p className="text-slate-600"><span className="font-semibold text-slate-700">Make / Model:</span> {displayVehicleField(invoice.vehicleMake)} / {displayVehicleField(invoice.vehicleModel)}</p>
+              <p className="text-slate-600"><span className="font-semibold text-slate-700">Year:</span> {displayVehicleField(invoice.vehicleYear)}</p>
+              <p className="text-slate-600"><span className="font-semibold text-slate-700">License Plate:</span> {displayVehicleField(invoice.licensePlate)}</p>
+              <p className="text-slate-600"><span className="font-semibold text-slate-700">Type:</span> {displayVehicleField(invoice.vehicleType)}</p>
             </div>
           </div>
         )}
@@ -990,8 +991,10 @@ export default function InvoicePage() {
           </div>
           <div style="text-align: right;">
             <p style="font-size: 10px; font-weight: bold; color: #dc2626; text-transform: uppercase;">Vehicle Details</p>
-            <p style="color: #64748b;">${invoice.vehicleMake || '-'} ${invoice.vehicleModel || ''}</p>
-            <p style="color: #64748b;">License: ${invoice.licensePlate || '-'}</p>
+            <p style="color: #64748b;">Make / Model: ${displayVehicleField(invoice.vehicleMake)} / ${displayVehicleField(invoice.vehicleModel)}</p>
+            <p style="color: #64748b;">Year: ${displayVehicleField(invoice.vehicleYear)}</p>
+            <p style="color: #64748b;">License Plate: ${displayVehicleField(invoice.licensePlate)}</p>
+            <p style="color: #64748b;">Type: ${displayVehicleField(invoice.vehicleType)}</p>
           </div>
         </div>
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">

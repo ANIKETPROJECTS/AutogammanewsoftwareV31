@@ -17,6 +17,39 @@ const invoice = {
   date: "2026-10-02",
 };
 
+test("accessory-only invoices show N/A for missing vehicle fields", () => {
+  const accessoryInvoice = {
+    ...invoice,
+    business: "Auto Gamma",
+    items: [{ name: "Accessory", type: "Accessory", price: 12000, quantity: 1 }],
+    subtotal: 12000,
+    gstPercentage: 0,
+    gstAmount: 0,
+    totalAmount: 12000,
+    vehicleMake: "",
+    vehicleModel: "",
+    vehicleYear: "",
+    licensePlate: "",
+    vehicleType: "",
+  };
+  const pdf = createInvoicePdf(accessoryInvoice).toString("latin1");
+  const receipt = buildThermalReceipt({
+    ...accessoryInvoice,
+    invoiceNo: accessoryInvoice.invoiceNo,
+    customerName: accessoryInvoice.customerName,
+    phone: accessoryInvoice.phoneNumber,
+    vehicleModel: "",
+    licensePlate: "",
+  });
+
+  assert.ok(pdf.includes("Make / Model: N/A / N/A"));
+  assert.ok(pdf.includes("Year: N/A"));
+  assert.ok(pdf.includes("License Plate: N/A"));
+  assert.ok(pdf.includes("Type: N/A"));
+  assert.match(receipt, /Model\s+N\/A/);
+  assert.match(receipt, /Plate\s+N\/A/);
+});
+
 for (const gstMode of ["inclusive", "exclusive", undefined] as const) {
   for (const gstPercentage of [18, 0]) {
     test(`AGNX PDF hides GST with stored mode ${gstMode} and rate ${gstPercentage}`, () => {

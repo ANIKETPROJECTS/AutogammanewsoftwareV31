@@ -1,5 +1,5 @@
 import { calculateInvoice, formatGstAmount } from "@shared/gst";
-import { complimentaryInvoiceNote, invoiceServiceItems } from "@shared/invoice-display";
+import { complimentaryInvoiceNote, displayVehicleField, invoiceServiceItems } from "@shared/invoice-display";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
@@ -322,10 +322,10 @@ export function createInvoicePdf(invoice: PdfInvoice): Buffer {
   }
 
   textAt("VEHICLE DETAILS", 360, panelTop - 17, 8, true);
-  textAt(`Make / Model: ${invoice.vehicleMake || "-"} ${invoice.vehicleModel || ""}`, 360, panelTop - 34, 8);
-  textAt(`Year: ${invoice.vehicleYear || "-"}`, 360, panelTop - 48, 8);
-  textAt(`License Plate: ${invoice.licensePlate || "-"}`, 360, panelTop - 62, 8);
-  if (invoice.vehicleType) textAt(`Type: ${invoice.vehicleType}`, 360, panelTop - 76, 8);
+  textAt(`Make / Model: ${displayVehicleField(invoice.vehicleMake)} / ${displayVehicleField(invoice.vehicleModel)}`, 360, panelTop - 34, 8);
+  textAt(`Year: ${displayVehicleField(invoice.vehicleYear)}`, 360, panelTop - 48, 8);
+  textAt(`License Plate: ${displayVehicleField(invoice.licensePlate)}`, 360, panelTop - 62, 8);
+  textAt(`Type: ${displayVehicleField(invoice.vehicleType)}`, 360, panelTop - 76, 8);
   if (!isQuotation) {
     const paid = invoicePayments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
     const remaining = Math.max(0, Math.round(Number(invoice.totalAmount) || 0) - Math.round(paid));

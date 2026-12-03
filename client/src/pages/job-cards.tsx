@@ -155,12 +155,10 @@ export default function JobCardsPage() {
                       <Calendar className="h-4 w-4" />
                       {format(new Date(job.date), "MMM dd, yyyy")}
                     </div>
-                    {job.vehicleType && (
-                      <div className="flex items-center gap-2 text-xs font-medium text-slate-500 bg-slate-100/50 px-2 py-1 rounded w-fit">
-                        <Car className="h-3 w-3" />
-                        {job.vehicleType}
-                      </div>
-                    )}
+                    <div className="flex items-center gap-2 text-xs font-medium text-slate-500 bg-slate-100/50 px-2 py-1 rounded w-fit">
+                      <Car className="h-3 w-3" />
+                      {job.vehicleType || "N/A"}
+                    </div>
                   </div>
 
                   <div className="p-5 space-y-4">
@@ -179,8 +177,8 @@ export default function JobCardsPage() {
                         <Car className="h-4 w-4" />
                       </div>
                       <div>
-                        <p className="font-bold text-slate-800">{job.year} {job.make} {job.model}</p>
-                        <p className="text-xs text-muted-foreground">{job.licensePlate}</p>
+                        <p className="font-bold text-slate-800">{[job.year, job.make, job.model].filter(Boolean).join(" ") || "N/A"}</p>
+                        <p className="text-xs text-muted-foreground">{job.licensePlate || "N/A"}</p>
                       </div>
                     </div>
 
