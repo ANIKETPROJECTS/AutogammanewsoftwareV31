@@ -403,16 +403,15 @@ export function SelfKioskWarranty({ onBack }: { onBack: () => void }) {
   );
   const filteredItems = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (query.length < 3) return [];
     return eligibleItems
-      .filter((item) => [
-        item.customerName,
-        item.customerPhone,
-        item.vehicleInfo,
-        item.licensePlate,
-        item.itemName,
-        item.invoiceNo,
-      ].some((value) => String(value || "").toLowerCase().includes(query)))
+      .filter((item) => query.length < 3 || [
+          item.customerName,
+          item.customerPhone,
+          item.vehicleInfo,
+          item.licensePlate,
+          item.itemName,
+          item.invoiceNo,
+        ].some((value) => String(value || "").toLowerCase().includes(query)))
       .sort((a, b) => {
         const rank = { overdue: 0, soon: 1, upcoming: 2, future: 3, done: 4, "no-warranty": 5 };
         const urgencyA = getWarrantyCheckupUrgency(a.invoiceDate, a.warrantyPeriod, getFollowUp(a));
@@ -504,11 +503,11 @@ export function SelfKioskWarranty({ onBack }: { onBack: () => void }) {
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           Warranty details could not be loaded. Refresh and try again.
         </div>
-      ) : search.trim().length < 3 ? (
+      ) : eligibleItems.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-white p-10 text-center">
-          <Search className="mx-auto h-8 w-8 text-slate-400" />
-          <p className="mt-3 font-medium text-slate-800">Search to view warranty details</p>
-          <p className="mt-1 text-sm text-slate-500">Enter a customer phone, name, vehicle, or invoice number.</p>
+          <AlertCircle className="mx-auto h-8 w-8 text-slate-400" />
+          <p className="mt-3 font-medium text-slate-800">No warranty records available</p>
+          <p className="mt-1 text-sm text-slate-500">Items with a recorded warranty period will appear here automatically.</p>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-white p-10 text-center">
@@ -518,7 +517,12 @@ export function SelfKioskWarranty({ onBack }: { onBack: () => void }) {
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm font-medium text-slate-600">{filteredItems.length} matching warranty {filteredItems.length === 1 ? "record" : "records"}</p>
+          <p className="text-sm font-medium text-slate-600">
+            {filteredItems.length} {search.trim().length >= 3 ? "matching " : ""}warranty {filteredItems.length === 1 ? "record" : "records"}
+          </p>
+          {search.trim().length > 0 && search.trim().length < 3 && (
+            <p className="text-xs text-slate-500">Enter at least 3 characters to filter the records.</p>
+          )}
           {filteredItems.map((item) => {
             const followUp = getFollowUp(item);
             const urgency = getWarrantyCheckupUrgency(item.invoiceDate, item.warrantyPeriod, followUp);
