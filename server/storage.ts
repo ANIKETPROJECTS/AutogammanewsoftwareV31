@@ -49,6 +49,7 @@ import {
 import { calculateInvoice } from "@shared/gst";
 import { formatInvoiceNumber, getInvoiceNumberBase, getNextInvoiceSequence } from "@shared/invoice-numbering";
 import { createInvoiceJobCardMatcher } from "./ppf-follow-up-matcher";
+import { deductPpfRollUsages, getPpfRollUsages } from "./ppf-roll-stock";
 import session from "express-session";
 // @ts-ignore
 import MongoStore from "connect-mongodb-session";
@@ -2452,95 +2453,6 @@ export class MongoStorage implements IStorage {
       }
     }
 
-    // Handle PPF stock adjustments if ppfs are being updated
-    if (jobCard.ppfs) {
-      const oldPpfs = existingJob.ppfs || [];
-      const newPpfs = jobCard.ppfs;
-
-      // Check if an invoice exists for each business
-      const businesses = ["Auto Gamma", "AGNX"] as const;
-      const invoiceStatus = new Map<string, boolean>();
-      for (const biz of businesses) {
-        const existingInvoice = await InvoiceModel.findOne({ jobCardId: id, business: biz });
-        invoiceStatus.set(biz, !!existingInvoice);
-      }
-
-      // 1. Group roll adjustments by ppfId and rollId
-      const adjustments = new Map<string, Map<string, number>>();
-
-      // Deduct new quantities only if invoice doesn't exist (it will be created)
-      for (const ppfItem of newPpfs) {
-        const biz = (ppfItem as any).business || "Auto Gamma";
-        const hasInvoice = invoiceStatus.get(biz);
-        
-        if (hasInvoice) {
-          // Invoice already exists, skip deduction for this item
-          console.log(`[UPDATE JOB CARD] Invoice exists for ${biz}, skipping PPF deduction for ${ppfItem.name}`);
-          continue;
-        }
-
-        const ppfId = (ppfItem as any).ppfId || ppfItem.id;
-        const rolls = (ppfItem as any).rollsUsed || [];
-        
-        // If rollsUsed is missing but rollId/rollUsed exist, use them
-        if (rolls.length === 0 && (ppfItem as any).rollId) {
-          rolls.push({
-            rollId: (ppfItem as any).rollId,
-            rollUsed: (ppfItem as any).rollUsed || 0
-          });
-        }
-
-        if (!adjustments.has(ppfId)) adjustments.set(ppfId, new Map());
-        const ppfAdjustments = adjustments.get(ppfId)!;
-
-        for (const entry of rolls) {
-          if (!entry.rollId) continue;
-          const current = ppfAdjustments.get(entry.rollId) || 0;
-          ppfAdjustments.set(entry.rollId, current + entry.rollUsed);
-        }
-      }
-
-      // Add back old quantities - only if we actually deducted them before (i.e., invoice was deleted)
-      // If the invoice was deleted, we already replenished the stock in deleteInvoice.
-      // So when we "update" the job card, if the invoice is missing, we deduct the NEW quantities.
-      // This part is actually correct in the current logic (only deducting for new invoices).
-      
-      // However, we MUST NOT add back old quantities if the invoice STILL EXISTS, 
-      // because we didn't deduct them in this update call, and we shouldn't "re-deduct" or "re-add".
-      // The previous code was adding back old quantities UNCONDITIONALLY, which caused issues.
-      // I removed the "Add back old quantities" loop in the previous edit, which is correct for the requirement.
-      
-      // 2. Apply adjustments (delta = new - old)
-      // Actually, since we are only deducting for NEW invoices, we don't need to "add back old" in the same way.
-      // If we are updating an existing job card that already has an invoice, we do nothing to stock.
-      // If we are updating an existing job card that does NOT have an invoice (user deleted it), we deduct the NEW quantities.
-      for (const entry of Array.from(adjustments.entries())) {
-        const ppfId = entry[0];
-        const ppfAdjustments = entry[1];
-        const ppfMaster = await PPFMasterModel.findById(ppfId);
-        if (ppfMaster && ppfMaster.rolls) {
-          let modified = false;
-          for (const adjEntry of Array.from(ppfAdjustments.entries())) {
-            const rollId = adjEntry[0];
-            const delta = adjEntry[1];
-            if (delta === 0) continue;
-            const roll = (ppfMaster.rolls as any[]).find(r => 
-              (r._id && r._id.toString() === rollId) || r.id === rollId
-            );
-            if (roll) {
-              roll.stock = Math.max(0, (roll.stock || 0) - delta);
-              modified = true;
-              console.log(`Deducted ${delta} sqft from roll ${roll.name} during JobCard update (new invoice will be created). Remaining: ${roll.stock}`);
-            }
-          }
-          if (modified) {
-            ppfMaster.markModified("rolls");
-            await ppfMaster.save();
-          }
-        }
-      }
-    }
-
     const j = await JobCardModel.findByIdAndUpdate(id, jobCard, { new: true });
     if (!j) return undefined;
 
@@ -2812,56 +2724,31 @@ export class MongoStorage implements IStorage {
             payments: invoicePaymentsUpdate
           });
         } else {
-          // Deduct PPF roll stock before creating the first invoice for this business
-          for (const ppfItem of bizItems) {
-            if (ppfItem.type === "PPF") {
-              const ppfId = (ppfItem as any).category;
-              let ppfMaster = null;
+          // Stock is deducted once here when an invoice is recreated. The former
+          // pre-invoice adjustment also deducted this same usage a second time.
+          for (const ppfItem of (j.ppfs || []).filter(
+            (item: any) => (item.business || "Auto Gamma") === biz,
+          )) {
+            const ppfId = String((ppfItem as any).ppfId || ppfItem.id || "");
+            let ppfMaster = ppfId && mongoose.Types.ObjectId.isValid(ppfId)
+              ? await PPFMasterModel.findById(ppfId)
+              : null;
 
-              if (ppfId && mongoose.Types.ObjectId.isValid(ppfId)) {
-                ppfMaster = await PPFMasterModel.findById(ppfId);
-              }
-
-              if (!ppfMaster && ppfItem.name) {
-                const ppfName = ppfItem.name.split('(')[0].split('\n')[0].trim();
-                ppfMaster = await PPFMasterModel.findOne({
-                  name: { $regex: new RegExp(`^${ppfName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
-                });
-              }
-
-              if (ppfMaster && ppfMaster.rolls) {
-                let deducted = false;
-                let totalRollUsedForItem = 0;
-                
-                if (ppfItem.name) {
-                  // Fallback: Parse from name if no explicit roll data
-                  const rollMatches = Array.from((ppfItem.name || "").matchAll(/(?:Quantity:\s*)?([\d.]+)sqft\s*\(from\s*(.*?)\)/g));
-                  for (const match of rollMatches) {
-                    const typedMatch = match as RegExpMatchArray;
-                    const qty = parseFloat(typedMatch[1]);
-                    totalRollUsedForItem += qty;
-                    const rawRollName = typedMatch[2].split(/[,\s)]/)[0].trim();
-                    const roll = (ppfMaster.rolls as any[]).find(r =>
-                      r.name === rawRollName ||
-                      (r.name && r.name.toLowerCase().includes(rawRollName.toLowerCase())) ||
-                      (rawRollName.toLowerCase().includes(r.name.toLowerCase()))
-                    );
-                    if (roll && !isNaN(qty)) {
-                      roll.stock = Math.max(0, (roll.stock || 0) - qty);
-                      deducted = true;
-                      console.log(`Deducted ${qty} sqft from roll ${roll.name} for JobCard update (Parsed from name). Remaining: ${roll.stock}`);
-                    }
-                  }
-                  // Update the item's rollUsed field
-                  ppfItem.rollUsed = totalRollUsedForItem;
-                }
-
-                if (deducted) {
-                  ppfMaster.markModified("rolls");
-                  await ppfMaster.save();
-                }
-              }
+            if (!ppfMaster && ppfItem.name) {
+              const ppfName = ppfItem.name.split("(")[0].split("\n")[0].trim();
+              ppfMaster = await PPFMasterModel.findOne({
+                name: { $regex: new RegExp(`^${ppfName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+              });
             }
+
+            if (!ppfMaster?.rolls?.length) continue;
+            const usages = getPpfRollUsages(ppfItem);
+            if (!deductPpfRollUsages(ppfMaster.rolls as any[], usages)) continue;
+            ppfMaster.markModified("rolls");
+            await ppfMaster.save();
+            console.log(
+              `[JOB CARD UPDATE] Applied PPF roll usage once for ${ppfItem.name}`,
+            );
           }
 
           // Create new invoice if it doesn't exist
