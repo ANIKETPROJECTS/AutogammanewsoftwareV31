@@ -1,6 +1,6 @@
 import { Layout } from "@/components/layout/layout";
 import { useQuery } from "@tanstack/react-query";
-import { JobCard, Inquiry, Invoice } from "@shared/schema";
+import { JobCard, Inquiry, Invoice, WarrantyFollowUp } from "@shared/schema";
 import { useParams, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,10 +16,82 @@ import {
   MessageSquare,
   ArrowLeft,
   ChevronRight,
-  Plus
+  Plus,
+  ShieldCheck,
+  CheckCircle2,
+  CalendarDays,
+  ClipboardCheck,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMemo } from "react";
+
+interface CustomerWarrantyItem {
+  invoiceId: string;
+  itemId: string;
+  jobCardId: string;
+  invoiceNo: string;
+  customerName: string;
+  customerPhone: string;
+  vehicleInfo: string;
+  licensePlate: string;
+  invoiceDate: string;
+  serviceDate: string;
+  jobCardStatus: string;
+  completedDate: string;
+  itemName: string;
+  itemType: "Service" | "PPF";
+  warrantyPeriod: string;
+  ppfInspectionOnly?: boolean;
+}
+
+interface CustomerPpfInspection {
+  id: string;
+  invoiceId: string;
+  itemId: string;
+  status: string;
+  dueDate: string;
+  completedDate: string;
+  sentAt: string;
+}
+
+function normalizePhone(value: unknown): string {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function customerPhoneMatches(left: unknown, right: unknown): boolean {
+  const leftDigits = normalizePhone(left);
+  const rightDigits = normalizePhone(right);
+  if (!leftDigits || !rightDigits) return false;
+  return leftDigits === rightDigits ||
+    (leftDigits.length >= 10 && rightDigits.length >= 10 &&
+      leftDigits.slice(-10) === rightDigits.slice(-10));
+}
+
+function formatHistoryDate(value?: string): string {
+  if (!value) return "—";
+  const dateOnly = String(value).match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  const date = new Date(dateOnly ? `${dateOnly}T00:00:00` : value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function getInspectionStatusLabel(status?: string): string {
+  switch (status) {
+    case "sent": return "WhatsApp accepted by Meta";
+    case "scheduled": return "Scheduled";
+    case "manual_required": return "Past due · manual follow-up";
+    case "awaiting_completion": return "Awaiting job completion";
+    case "missing_date": return "Completion date needed";
+    case "awaiting_opt_in": return "Consent needed";
+    case "invalid_phone": return "Invalid phone number";
+    case "cancelled": return "Cancelled";
+    case "sending": return "Sending";
+    case "failed": return "Send failed";
+    case "unknown": return "Outcome unknown";
+    default: return "Not recorded";
+  }
+}
 
 export default function CustomerDetailPage() {
   const { phone } = useParams<{ phone: string }>();
@@ -53,6 +125,68 @@ export default function CustomerDetailPage() {
     queryKey: [`/api/invoices?phone=${encodeURIComponent(decodedPhone)}`],
     enabled: !!decodedPhone,
   });
+
+  const { data: warrantyItems = [], isLoading: warrantyItemsLoading } = useQuery<CustomerWarrantyItem[]>({
+    queryKey: ["/api/warranty-items"],
+    enabled: !!decodedPhone,
+  });
+
+  const { data: warrantyFollowUps = [], isLoading: warrantyFollowUpsLoading } = useQuery<WarrantyFollowUp[]>({
+    queryKey: ["/api/warranty-followups"],
+    enabled: !!decodedPhone,
+  });
+
+  const {
+    data: ppfInspectionRecords = [],
+    isLoading: ppfInspectionsLoading,
+    isError: ppfInspectionsError,
+  } = useQuery<CustomerPpfInspection[]>({
+    queryKey: ["/api/ppf-inspection-reminders"],
+    enabled: !!decodedPhone,
+  });
+
+  const customerWarrantyHistory = useMemo(() => {
+    const customerJobIds = new Set(
+      jobCards
+        .filter(job => customerPhoneMatches(job.phoneNumber, decodedPhone))
+        .map(job => String(job.id || "")),
+    );
+    const customerInvoiceIds = new Set(
+      customerInvoices.map(invoice => String(invoice.id || "")),
+    );
+
+    const matchedItems = warrantyItems
+      .filter(item =>
+        customerPhoneMatches(item.customerPhone, decodedPhone) ||
+        (item.jobCardId && customerJobIds.has(String(item.jobCardId))) ||
+        (item.invoiceId && customerInvoiceIds.has(String(item.invoiceId))),
+      )
+      .sort((a, b) => new Date(b.serviceDate || b.invoiceDate).getTime() -
+        new Date(a.serviceDate || a.invoiceDate).getTime());
+
+    const followUpFor = (item: CustomerWarrantyItem) =>
+      warrantyFollowUps.find(followUp =>
+        followUp.invoiceId === item.invoiceId &&
+        String(followUp.serviceName || "").trim().toLowerCase() ===
+          String(item.itemName || "").trim().toLowerCase(),
+      );
+
+    const inspectionByKey = new Map(
+      ppfInspectionRecords.map(record => [`${record.invoiceId}:${record.itemId}`, record]),
+    );
+
+    return {
+      warranties: matchedItems
+        .filter(item => !item.ppfInspectionOnly && Boolean(String(item.warrantyPeriod || "").trim()))
+        .map(item => ({ item, followUp: followUpFor(item) })),
+      inspections: matchedItems
+        .filter(item => item.itemType === "PPF")
+        .map(item => ({
+          item,
+          record: inspectionByKey.get(`${item.invoiceId}:${item.itemId}`),
+        })),
+    };
+  }, [jobCards, customerInvoices, warrantyItems, warrantyFollowUps, ppfInspectionRecords, decodedPhone]);
 
   const customerData = useMemo(() => {
     if (!phone) return null;
@@ -119,7 +253,14 @@ export default function CustomerDetailPage() {
     };
   }, [phone, jobCards, inquiries, customerInvoices]);
 
-  if (jobsLoading || inquiriesLoading || invoicesLoading) {
+  if (
+    jobsLoading ||
+    inquiriesLoading ||
+    invoicesLoading ||
+    warrantyItemsLoading ||
+    warrantyFollowUpsLoading ||
+    ppfInspectionsLoading
+  ) {
     return (
       <Layout>
         <div className="flex items-center justify-center h-[60vh]">
@@ -262,10 +403,11 @@ export default function CustomerDetailPage() {
               <CardContent className="p-0">
                 <Tabs defaultValue="history" className="w-full">
                   <div className="border-b px-4">
-                    <TabsList className="bg-transparent h-12 gap-4">
+                    <TabsList className="bg-transparent h-auto w-full grid grid-cols-2 sm:grid-cols-4 gap-1 py-1">
                       <TabsTrigger value="history" className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-2">Service History</TabsTrigger>
                       <TabsTrigger value="inquiries" className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-2">Inquiries</TabsTrigger>
                       <TabsTrigger value="invoices" className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-2">Invoices</TabsTrigger>
+                      <TabsTrigger value="warranties" className="data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-2">Warranty & Checks</TabsTrigger>
                     </TabsList>
                   </div>
                   <TabsContent value="history" className="p-4 space-y-4 m-0">
@@ -385,6 +527,138 @@ export default function CustomerDetailPage() {
                     {customerData.invoices.length === 0 && (
                       <p className="text-center py-8 text-slate-500">No invoices found</p>
                     )}
+                  </TabsContent>
+                  <TabsContent value="warranties" className="p-4 space-y-6 m-0">
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-semibold flex items-center gap-2">
+                            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                            Warranty checkups
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Checkup and top-up progress recorded in the Warranty module.
+                          </p>
+                        </div>
+                        <Badge variant="outline">{customerWarrantyHistory.warranties.length}</Badge>
+                      </div>
+                      {customerWarrantyHistory.warranties.map(({ item, followUp }, index) => {
+                        const checkupDone = followUp?.checkupStatus === "done";
+                        const topupDone = followUp?.topupStatus === "done";
+                        const topupNotRequired = followUp?.topupStatus === "not_applicable";
+                        return (
+                          <div key={`${item.invoiceId}:${item.itemId}:${index}`} className="rounded-lg border p-3 space-y-2">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-sm break-words">{item.itemName}</p>
+                                <p className="text-xs text-slate-500 mt-1">
+                                  {item.vehicleInfo || "Vehicle not recorded"}
+                                  {item.licensePlate ? ` · ${item.licensePlate}` : ""}
+                                </p>
+                              </div>
+                              <Badge variant="outline" className="shrink-0 text-emerald-700 bg-emerald-50 border-emerald-200">
+                                {item.warrantyPeriod}
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              {item.invoiceNo || "Job card"} · Service date {formatHistoryDate(item.serviceDate || item.invoiceDate)}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <Badge variant="outline" className={checkupDone
+                                ? "text-green-700 bg-green-50 border-green-200"
+                                : "text-amber-700 bg-amber-50 border-amber-200"}>
+                                {checkupDone
+                                  ? `Checkup done${followUp?.checkupDate ? ` · ${formatHistoryDate(followUp.checkupDate)}` : ""}`
+                                  : "Checkup pending"}
+                              </Badge>
+                              <Badge variant="outline" className={topupDone || topupNotRequired
+                                ? "text-green-700 bg-green-50 border-green-200"
+                                : "text-slate-600 bg-slate-50"}>
+                                {topupNotRequired
+                                  ? "Top-up not required"
+                                  : topupDone
+                                    ? `Top-up done${followUp?.topupDate ? ` · ${formatHistoryDate(followUp.topupDate)}` : ""}`
+                                    : "Top-up pending"}
+                              </Badge>
+                            </div>
+                            {followUp?.checkupNotes && (
+                              <p className="text-xs text-slate-600">
+                                <span className="font-medium">Checkup notes:</span> {followUp.checkupNotes}
+                              </p>
+                            )}
+                            {followUp?.topupNotes && (
+                              <p className="text-xs text-slate-600">
+                                <span className="font-medium">Top-up notes:</span> {followUp.topupNotes}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {customerWarrantyHistory.warranties.length === 0 && (
+                        <p className="rounded-lg border border-dashed py-6 text-center text-sm text-slate-500">
+                          No warranty checkups are recorded for this customer.
+                        </p>
+                      )}
+                    </section>
+
+                    <section className="space-y-3 border-t pt-5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h3 className="font-semibold flex items-center gap-2">
+                            <ClipboardCheck className="h-4 w-4 text-violet-600" />
+                            PPF inspections
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Five-day inspection schedule and saved WhatsApp status.
+                          </p>
+                        </div>
+                        <Badge variant="outline">{customerWarrantyHistory.inspections.length}</Badge>
+                      </div>
+                      {customerWarrantyHistory.inspections.map(({ item, record }, index) => (
+                        <div key={`${item.invoiceId}:${item.itemId}:${index}`} className="rounded-lg border p-3 space-y-2">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-sm break-words">{item.itemName}</p>
+                              <p className="text-xs text-slate-500 mt-1">
+                                {item.vehicleInfo || "Vehicle not recorded"}
+                                {item.licensePlate ? ` · ${item.licensePlate}` : ""}
+                              </p>
+                            </div>
+                            <Badge variant="outline" className="text-violet-700 bg-violet-50 border-violet-200">
+                              PPF inspection
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            {item.invoiceNo || "Job card"} · Completed {formatHistoryDate(record?.completedDate || item.completedDate)}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <Badge variant="outline">
+                              {getInspectionStatusLabel(record?.status)}
+                            </Badge>
+                            <span className="inline-flex items-center gap-1 text-slate-600">
+                              <CalendarDays className="h-3.5 w-3.5" />
+                              Reminder due {formatHistoryDate(record?.dueDate)}
+                            </span>
+                            {record?.sentAt && record.status === "sent" && (
+                              <span className="inline-flex items-center gap-1 text-green-700">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Accepted {formatHistoryDate(record.sentAt)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      {ppfInspectionsError && (
+                        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                          Saved PPF reminder status could not be loaded. Refresh this page to try again.
+                        </p>
+                      )}
+                      {customerWarrantyHistory.inspections.length === 0 && !ppfInspectionsError && (
+                        <p className="rounded-lg border border-dashed py-6 text-center text-sm text-slate-500">
+                          No PPF inspections are recorded for this customer.
+                        </p>
+                      )}
+                    </section>
                   </TabsContent>
                 </Tabs>
               </CardContent>
