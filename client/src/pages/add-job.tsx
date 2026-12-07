@@ -63,6 +63,7 @@ import { filterInquiries, paginateInquiries } from "@shared/inquiry-list";
 import { InquiryDateRangeFilter } from "@/components/ui/inquiry-date-range-filter";
 import { PrintableInvoice } from "@/pages/invoice";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
+import { calculatePpfCharge } from "@shared/ppf-pricing";
 import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
 import { getVehicleMakeOptions, getVehicleModelOptions } from "@/lib/vehicle-catalog";
 import { SelfKioskAppointments, SelfKioskWarranty } from "@/components/self-kiosk-tools";
@@ -1324,6 +1325,9 @@ export default function AddJobPage() {
           if (existing) {
             existing.wearAndTearFree = Boolean(existing.wearAndTearFree || p.wearAndTearFree || freePpfWasApplied);
             existing.standardPrice = Number(existing.standardPrice ?? p.standardPrice ?? p.price ?? 0);
+            if (existing.customTotalPrice === undefined && p.customTotalPrice !== undefined) {
+              existing.customTotalPrice = Number(p.customTotalPrice);
+            }
             if (existing.wearAndTearFree) existing.price = 0;
             // Group rolls for same PPF and Warranty
             existing.rollUsed = (existing.rollUsed || 0) + (p.rollUsed || 0);
@@ -1374,6 +1378,7 @@ export default function AddJobPage() {
               name: p.name,
               price: freePpfWasApplied || (p as any).wearAndTearFree ? 0 : p.price,
               standardPrice: (p as any).standardPrice ?? p.price,
+              customTotalPrice: (p as any).customTotalPrice,
               wearAndTearFree: Boolean((p as any).wearAndTearFree || freePpfWasApplied),
               technician: p.technician,
               rollUsed: p.rollUsed,
@@ -1788,6 +1793,19 @@ export default function AddJobPage() {
   const [gstNumber, setGstNumber] = useState("");
   const [ppfTouchupMode, setPpfTouchupMode] = useState(false);
   const [ppfTouchupPrice, setPpfTouchupPrice] = useState(0);
+  const [additionalPpfTotal, setAdditionalPpfTotal] = useState("");
+  const ppfItemsInForm = form.watch("ppfs") || [];
+  const selectedPpfWarrantyKey = ppfTouchupMode ? "Touchup" : selectedWarranty;
+  const selectedPpfAlreadyInJob = ppfItemsInForm.some((item: any) =>
+    String(item.ppfId || item.id || item._id) === String(selectedPPF) &&
+    String(item.warranty || "") === String(selectedPpfWarrantyKey || ""),
+  );
+  const isAddingAdditionalPpf =
+    Boolean(selectedPPF) && ppfItemsInForm.length > 0 && !selectedPpfAlreadyInJob;
+
+  useEffect(() => {
+    setAdditionalPpfTotal("");
+  }, [selectedPPF, selectedWarranty, ppfTouchupMode]);
 
   useEffect(() => {
     if (selectedPPF) {
@@ -1985,6 +2003,9 @@ export default function AddJobPage() {
     const option = vehiclePricing?.options.find(o => o.warrantyName === selectedWarranty);
     const configuredPackagePrice = Number(option?.price) || 0;
     const sellCostForUsedArea = (Number(p?.sellCost) || 0) * (Number(rollQty) || 0);
+    const standardPackagePrice = configuredPackagePrice > 0
+      ? configuredPackagePrice
+      : sellCostForUsedArea;
     
     if (p && (selectedWarranty || ppfTouchupMode)) {
       console.log('=== Adding PPF Roll ===');
@@ -2013,6 +2034,24 @@ export default function AddJobPage() {
       );
 
       console.log('Found existing match index:', existingPPFIndex);
+      const isAdditionalPpfEntry = currentPPFs.length > 0 && existingPPFIndex === -1;
+      const enteredAdditionalTotal = Number(additionalPpfTotal);
+      if (
+        isAdditionalPpfEntry &&
+        !freePpfWearAndTear &&
+        !ppfTouchupMode &&
+        (!additionalPpfTotal.trim() ||
+          !Number.isFinite(enteredAdditionalTotal) ||
+          enteredAdditionalTotal < 0)
+      ) {
+        toast({
+          title: "Custom PPF amount required",
+          description: "Enter the total charge for this additional PPF before adding it.",
+          variant: "destructive",
+        });
+        return;
+      }
+
       if (existingPPFIndex !== -1) {
         const existingField = currentPPFs[existingPPFIndex];
         
@@ -2031,9 +2070,16 @@ export default function AddJobPage() {
           });
         }
 
-        const effectivePrice = ppfTouchupMode
-          ? ppfTouchupPrice
-          : (configuredPackagePrice > 0 ? configuredPackagePrice : sellCostForUsedArea);
+        const existingCustomTotal = existingField.customTotalPrice == null
+          ? undefined
+          : Number(existingField.customTotalPrice);
+        const effectivePrice = calculatePpfCharge({
+          standardPrice: standardPackagePrice,
+          customTotalPrice: existingCustomTotal,
+          touchupMode: ppfTouchupMode,
+          touchupPrice: ppfTouchupPrice,
+          wearAndTearFree: freePpfWearAndTear,
+        });
         const effectiveWarranty = ppfTouchupMode ? "Touchup" : selectedWarranty;
         let updatedName = ppfTouchupMode
           ? `${p.name} (Touchup)`
@@ -2067,16 +2113,27 @@ export default function AddJobPage() {
           name: updatedName,
           warranty: effectiveWarranty,
           technician: tech?.name || existingField.technician,
-          standardPrice: Number(existingField.standardPrice ?? existingField.price ?? effectivePrice),
+          standardPrice: Number(existingField.standardPrice ?? standardPackagePrice),
+          customTotalPrice: ppfTouchupMode ? undefined : existingCustomTotal,
           wearAndTearFree: freePpfWearAndTear,
-          price: freePpfWearAndTear ? 0 : effectivePrice,
+          price: effectivePrice,
           hsnCode: ppfHsn || existingField.hsnCode || ""
         };
         form.setValue("ppfs", currentPPFs);
       } else {
-        const effectivePrice = ppfTouchupMode
-          ? ppfTouchupPrice
-          : (configuredPackagePrice > 0 ? configuredPackagePrice : sellCostForUsedArea);
+        const standardPriceForItem = ppfTouchupMode ? ppfTouchupPrice : standardPackagePrice;
+        const customTotalPrice = isAdditionalPpfEntry &&
+          !ppfTouchupMode &&
+          !freePpfWearAndTear
+          ? enteredAdditionalTotal
+          : undefined;
+        const effectivePrice = calculatePpfCharge({
+          standardPrice: standardPriceForItem,
+          customTotalPrice,
+          touchupMode: ppfTouchupMode,
+          touchupPrice: ppfTouchupPrice,
+          wearAndTearFree: freePpfWearAndTear,
+        });
         const effectiveWarranty = ppfTouchupMode ? "Touchup" : selectedWarranty;
         const entryName = ppfTouchupMode
           ? `${p.name} (Touchup)\nQuantity: ${rollQty}sqft (from ${roll?.name || 'Unknown Roll'})`
@@ -2093,9 +2150,10 @@ export default function AddJobPage() {
             rollName: roll?.name || "Unknown Roll",
             rollUsed: rollQty || 0
           }],
-           standardPrice: effectivePrice,
+           standardPrice: standardPriceForItem,
+           customTotalPrice,
            wearAndTearFree: freePpfWearAndTear,
-           price: freePpfWearAndTear ? 0 : effectivePrice,
+            price: effectivePrice,
           technician: tech?.name,
           warranty: effectiveWarranty,
           hsnCode: ppfHsn || ""
@@ -2105,6 +2163,7 @@ export default function AddJobPage() {
       setSelectedPPFRoll("");
       setSelectedWarranty("");
       setRollQty(0);
+      setAdditionalPpfTotal("");
       setPpfHsn("");
       setSelectedTechnician("");
       if (ppfTouchupMode) {
@@ -3830,8 +3889,10 @@ export default function AddJobPage() {
                       setFreePpfWearAndTear(checked);
                       form.setValue("ppfs", form.getValues("ppfs").map((ppf: any) => ({
                         ...ppf,
-                        standardPrice: checked ? Number(ppf.standardPrice ?? ppf.price ?? 0) : undefined,
-                        price: checked ? 0 : Number(ppf.standardPrice ?? ppf.price ?? 0),
+                        standardPrice: checked ? Number(ppf.standardPrice ?? ppf.price ?? 0) : ppf.standardPrice,
+                        price: checked
+                          ? 0
+                          : Number(ppf.customTotalPrice ?? ppf.standardPrice ?? ppf.price ?? 0),
                         wearAndTearFree: checked,
                       })), { shouldDirty: true });
                     }}
@@ -3949,6 +4010,31 @@ export default function AddJobPage() {
                   </div>
                 </div>
 
+                {isAddingAdditionalPpf && !ppfTouchupMode && !freePpfWearAndTear && (
+                  <div className="mt-3 grid grid-cols-1 md:grid-cols-12 gap-3 items-end rounded-md border border-blue-100 bg-blue-50/50 p-3">
+                    <div className="md:col-span-5 space-y-1.5">
+                      <label className="text-xs font-bold text-muted-foreground uppercase">
+                        Total charge for this additional PPF (₹)
+                      </label>
+                      <Input
+                        type="text"
+                        inputMode="decimal"
+                        value={additionalPpfTotal}
+                        onChange={(event) => {
+                          const value = event.target.value.replace(/[^0-9.]/g, "");
+                          setAdditionalPpfTotal(value);
+                        }}
+                        placeholder="Enter custom total"
+                        className="h-11 bg-white"
+                        data-testid="input-additional-ppf-total"
+                      />
+                    </div>
+                    <p className="md:col-span-7 text-xs text-slate-600 pb-1">
+                      This is the full charge for this PPF item. The selected sqft still controls roll stock usage.
+                    </p>
+                  </div>
+                )}
+
                 <div className="kiosk-product-grid grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                   <div className="md:col-span-5 space-y-1.5">
                     <label className="text-xs font-bold text-muted-foreground uppercase">HSN Code</label>
@@ -3994,6 +4080,11 @@ export default function AddJobPage() {
                                 {line}
                               </span>
                             ))}
+                            {field.customTotalPrice !== undefined && (
+                              <span className="mt-1 text-xs font-medium text-blue-700">
+                                Custom total: ₹{Number(field.customTotalPrice).toLocaleString("en-IN")}
+                              </span>
+                            )}
                             {field.legacyRollSelectionRequired && (
                               <span className="mt-1 text-xs font-medium text-amber-700">
                                 Roll needs selection — remove and re-add this PPF before converting.

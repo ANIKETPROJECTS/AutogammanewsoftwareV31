@@ -407,6 +407,7 @@ export const jobCardSchema = z.object({
     rollsUsed: z.array(ppfRollUsageSchema).optional().default([]),
     wearAndTearFree: z.boolean().optional().default(false),
     standardPrice: z.coerce.number().optional(),
+    customTotalPrice: z.coerce.number().min(0).optional(),
     warranty: z.string().optional(),
   })).default([]),
   accessories: z.array(jobCardItemSchema.extend({ quantity: z.number().optional() })).default([]),

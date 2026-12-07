@@ -13,6 +13,7 @@
 - [Ticket and inquiry dates](ticket-date-filtering.md) — Admin and kiosk date ranges use creation dates and inclusive full days in India time.
 - [Painting & Denting panels](painting-denting-panel-pricing.md) — standard panels cost ₹3,500; custom panel names are added within the job-card section, not the service catalog.
 - [PPF roll tracking](ppf-roll-tracking.md) — preserve each roll’s stable ID and use it to show that roll’s stock and job-card usage.
+- [Additional PPF pricing](additional-ppf-custom-pricing.md) — charge each additional distinct PPF by its entered total; keep sqft tied to roll usage, not package pricing.
 - [Invoice mark-as-paid behavior](invoice-mark-as-paid.md) — payment status follows entered amounts only; the checkbox must never invent payments or fill balances.
 - [MongoDB seed account index](mongodb-seed-account-index.md) — external user collections may enforce unique mobile numbers even when app seed accounts omit that field.
 - [Business analytics attribution](business-analytics-attribution.md) — keep costs and activity without a verified business tag unassigned or global; do not fabricate business splits.
