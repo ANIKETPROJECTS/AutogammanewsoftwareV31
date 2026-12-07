@@ -50,7 +50,9 @@ import {
   FileText, 
   Ticket as TicketIcon,
   Trash2,
-  Gift
+  Gift,
+  CalendarDays,
+  ShieldCheck,
 } from "lucide-react";
 import { HsnCombobox } from "@/components/ui/hsn-combobox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -63,6 +65,7 @@ import { PrintableInvoice } from "@/pages/invoice";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
 import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
 import { getVehicleMakeOptions, getVehicleModelOptions } from "@/lib/vehicle-catalog";
+import { SelfKioskAppointments, SelfKioskWarranty } from "@/components/self-kiosk-tools";
 
 function getPpfRollId(roll: any): string {
   const rawId = roll?._id ?? roll?.id ?? roll?.rollId;
@@ -220,12 +223,16 @@ function SelfKioskHome({
   onOpenInquiry,
   onOpenInvoices,
   onOpenExpenses,
+  onOpenAppointments,
+  onOpenWarranty,
   onOpenTicket,
   onStartCheckIn,
 }: {
   onOpenInquiry: () => void;
   onOpenInvoices: () => void;
   onOpenExpenses: () => void;
+  onOpenAppointments: () => void;
+  onOpenWarranty: () => void;
   onOpenTicket: () => void;
   onStartCheckIn: () => void;
 }) {
@@ -352,6 +359,42 @@ function SelfKioskHome({
               </div>
               <div className="mt-2 flex items-center gap-2 text-base font-semibold text-red-600 sm:mt-5">
                 Open expenses <ArrowRight className="h-4 w-4" />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenAppointments}
+              className="group rounded-3xl border border-slate-200 bg-white p-3 text-left shadow-[0_12px_35px_rgba(15,23,42,0.06)] transition duration-200 hover:-translate-y-1 hover:border-red-300 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 sm:p-5 lg:p-6"
+              data-testid="card-self-kiosk-appointments"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-red-50 text-red-600 sm:h-14 sm:w-14">
+                <CalendarDays className="h-5 w-5 sm:h-7 sm:w-7" strokeWidth={1.8} />
+              </div>
+              <div className="mt-2 sm:mt-5 lg:mt-6">
+                <h2 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">Appointments</h2>
+                <p className="mt-1 text-base leading-5 text-slate-500 sm:mt-3 sm:leading-6">Book a visit, find a booking, and update its status.</p>
+              </div>
+              <div className="mt-2 flex items-center gap-2 text-base font-semibold text-red-600 sm:mt-5">
+                Open appointments <ArrowRight className="h-4 w-4" />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenWarranty}
+              className="group rounded-3xl border border-slate-200 bg-white p-3 text-left shadow-[0_12px_35px_rgba(15,23,42,0.06)] transition duration-200 hover:-translate-y-1 hover:border-red-300 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 sm:p-5 lg:p-6"
+              data-testid="card-self-kiosk-warranty"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-red-50 text-red-600 sm:h-14 sm:w-14">
+                <ShieldCheck className="h-5 w-5 sm:h-7 sm:w-7" strokeWidth={1.8} />
+              </div>
+              <div className="mt-2 sm:mt-5 lg:mt-6">
+                <h2 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">Warranty &amp; check-ups</h2>
+                <p className="mt-1 text-base leading-5 text-slate-500 sm:mt-3 sm:leading-6">Find warranty details and record completed check-ups.</p>
+              </div>
+              <div className="mt-2 flex items-center gap-2 text-base font-semibold text-red-600 sm:mt-5">
+                Check warranty <ArrowRight className="h-4 w-4" />
               </div>
             </button>
           </div>
@@ -952,7 +995,7 @@ export default function AddJobPage() {
   const [isQuotationMode, setIsQuotationMode] = useState(
     searchParams.get("quotation") === "1" || Boolean(searchParams.get("quotationId")),
   );
-  const [kioskScreen, setKioskScreen] = useState<"home" | "checkin" | "inquiry" | "ticket" | "expenses">(
+  const [kioskScreen, setKioskScreen] = useState<"home" | "checkin" | "inquiry" | "ticket" | "expenses" | "appointments" | "warranty">(
     isSelfKiosk && searchParams.get("mode") === "checkin" ? "checkin" : "home",
   );
   const [kioskStep, setKioskStep] = useState(1);
@@ -2703,6 +2746,8 @@ export default function AddJobPage() {
         }}
         onOpenTicket={() => setKioskScreen("ticket")}
         onOpenExpenses={() => setKioskScreen("expenses")}
+        onOpenAppointments={() => setKioskScreen("appointments")}
+        onOpenWarranty={() => setKioskScreen("warranty")}
         onStartCheckIn={() => setKioskScreen("checkin")}
       />
     );
@@ -2718,6 +2763,14 @@ export default function AddJobPage() {
 
   if (isSelfKiosk && kioskScreen === "expenses") {
     return <ExpensesPage onBack={() => setKioskScreen("home")} />;
+  }
+
+  if (isSelfKiosk && kioskScreen === "appointments") {
+    return <SelfKioskAppointments onBack={() => setKioskScreen("home")} />;
+  }
+
+  if (isSelfKiosk && kioskScreen === "warranty") {
+    return <SelfKioskWarranty onBack={() => setKioskScreen("home")} />;
   }
 
   if (quotationId && isLoadingQuotation) {

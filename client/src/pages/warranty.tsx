@@ -37,7 +37,8 @@ import {
   Pencil,
   RotateCcw,
 } from "lucide-react";
-import { format, parseISO, addDays, addMonths, differenceInCalendarDays, differenceInDays } from "date-fns";
+import { format, parseISO, addDays, differenceInCalendarDays } from "date-fns";
+import { getWarrantyCheckupUrgency, getWarrantyCheckupWindow } from "@/lib/warranty-checkup";
 
 const PAGE_SIZE = 10;
 
@@ -242,42 +243,12 @@ function getPpfInspectionReminder(
   };
 }
 
-function warrantyToMonths(period: string): number {
-  const lower = String(period || "").toLowerCase();
-  const num = parseInt(lower.match(/(\d+)/)?.[1] || "12");
-  if (lower.includes("year")) return num * 12;
-  if (lower.includes("month")) return num;
-  return 12;
-}
-
 function getCheckupWindow(serviceDate: string, warrantyPeriod: string) {
-  try {
-    if (!String(warrantyPeriod || "").trim()) return null;
-    const months = warrantyToMonths(warrantyPeriod);
-    const start = parseISO(serviceDate);
-    if (Number.isNaN(start.getTime())) return null;
-    return {
-      windowStart: addMonths(start, Math.floor(months * 0.65)),
-      windowEnd: addMonths(start, Math.floor(months * 0.95)),
-      expiryDate: addMonths(start, months),
-    };
-  } catch { return null; }
+  return getWarrantyCheckupWindow(serviceDate, warrantyPeriod);
 }
 
 function getUrgency(serviceDate: string, warrantyPeriod: string, followUp?: WarrantyFollowUp): Urgency {
-  if (!String(warrantyPeriod || "").trim()) return "no-warranty";
-  const bothDone = followUp?.checkupStatus === "done" &&
-    (followUp?.topupStatus === "done" || followUp?.topupStatus === "not_applicable");
-  if (bothDone) return "done";
-  const win = getCheckupWindow(serviceDate, warrantyPeriod);
-  if (!win) return "upcoming";
-  const today = new Date();
-  const daysToStart = differenceInDays(win.windowStart, today);
-  const daysToEnd = differenceInDays(win.windowEnd, today);
-  if (daysToEnd < 0) return "overdue";
-  if (daysToStart <= 0) return "soon";
-  if (daysToStart <= 30) return "upcoming";
-  return "future";
+  return getWarrantyCheckupUrgency(serviceDate, warrantyPeriod, followUp);
 }
 
 function getWarrantyItemUrgency(item: WarrantyItem, followUp?: WarrantyFollowUp): Urgency {
