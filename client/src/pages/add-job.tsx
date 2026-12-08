@@ -67,7 +67,7 @@ import { calculatePpfCharge } from "@shared/ppf-pricing";
 import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
 import { getVehicleMakeOptions, getVehicleModelOptions } from "@/lib/vehicle-catalog";
 import { SelfKioskAppointments, SelfKioskWarranty } from "@/components/self-kiosk-tools";
-import { CreateResellForm, type ResellBuyerProfile } from "@/pages/resell";
+import { CreateResellForm } from "@/pages/resell";
 import { buildResellBuyerProfiles } from "@/lib/resell-utils";
 
 function getPpfRollId(roll: any): string {
@@ -2892,8 +2892,6 @@ export default function AddJobPage() {
             <h1 className="text-xl font-bold leading-tight text-foreground sm:text-2xl">
               {isSelfKiosk
                 ? "Customer Self-Service Check-In"
-                : isResellMode
-                  ? "Create Reseller Sale"
                 : jobId
                   ? "Edit Job Card"
                   : quotationId
@@ -2908,7 +2906,7 @@ export default function AddJobPage() {
               {isSelfKiosk
                 ? "Enter your details first. Our service advisor will complete the service and billing."
                 : isResellMode
-                  ? "Record an accessory or PPF sale to a reseller without vehicle or service details."
+                  ? "Enter reseller customer details, then add PPF or accessories. Vehicle and service information is not needed."
                 : jobId
                   ? `Updating details for job card ${jobToEdit?.jobNo || ""}`
                   : quotationId
@@ -5347,6 +5345,7 @@ export default function AddJobPage() {
             accessories={accessories}
             ppfs={ppfMasters}
             buyers={resellBuyers}
+            variant="jobCard"
           />
         )}
       </div>

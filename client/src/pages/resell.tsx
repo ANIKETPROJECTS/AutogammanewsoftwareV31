@@ -3,6 +3,7 @@ import { PAYMENT_METHODS } from "@shared/payment-methods";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -189,6 +190,8 @@ function GstSection({
   gstPct, setGstPct,
   hsnCode, setHsnCode,
   baseAmount,
+  showPreview = true,
+  compact = false,
 }: {
   gstType: "None" | "Internal" | "External";
   setGstType: (v: "None" | "Internal" | "External") => void;
@@ -197,6 +200,8 @@ function GstSection({
   hsnCode: string;
   setHsnCode: (v: string) => void;
   baseAmount: number;
+  showPreview?: boolean;
+  compact?: boolean;
 }) {
   const gst = parseFloat(gstPct) || 0;
   const half = gst / 2;
@@ -205,7 +210,7 @@ function GstSection({
   const grandTotal = baseAmount + gstAmt;
 
   return (
-    <div className="space-y-4 border border-border/40 rounded-lg p-4 bg-muted/10">
+    <div className={compact ? "space-y-4" : "space-y-4 border border-border/40 rounded-lg p-4 bg-muted/10"}>
       <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">GST & Invoice</p>
 
       {/* GST Type */}
@@ -252,7 +257,7 @@ function GstSection({
       </div>
 
       {/* Live Calculation Preview */}
-      {gstType !== "None" && gst > 0 && baseAmount > 0 && (
+      {showPreview && gstType !== "None" && gst > 0 && baseAmount > 0 && (
         <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-3 space-y-1.5">
           <div className="flex justify-between text-sm text-slate-600">
             <span className="font-medium">Total Amount</span>
@@ -286,11 +291,12 @@ function GstSection({
 }
 
 // ── CREATE RESELL DIALOG ──────────────────────────────────────────────────────
-export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, prefillBuyer }: {
+export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, prefillBuyer, variant = "standard" }: {
   open: boolean; onClose: () => void;
   accessories: AccessoryMaster[]; ppfs: PPFMaster[];
   buyers: ResellBuyerProfile[];
   prefillBuyer?: ResellBuyerProfile | null;
+  variant?: "standard" | "jobCard";
 }) {
   const { toast } = useToast();
   const [itemType, setItemType] = useState<"Accessory" | "PPF">("Accessory");
@@ -453,6 +459,298 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
   };
 
   if (!open) return null;
+
+  if (variant === "jobCard") {
+    return (
+      <div className="space-y-4 sm:space-y-6" data-testid="resell-job-card-form">
+        <Card className="border-slate-200">
+          <CardHeader className="border-b bg-slate-50/50 px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-center gap-2">
+              <Users className="h-5 w-5 text-red-600" />
+              <CardTitle className="text-lg font-bold">Reseller Customer Information</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4 p-4 sm:p-6">
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+              <div className="space-y-1.5">
+                <Label className="text-sm font-semibold text-slate-700">Reseller Phone</Label>
+                <Input
+                  data-testid="input-buyer-phone"
+                  placeholder="10-digit number"
+                  maxLength={10}
+                  value={buyerPhone}
+                  onChange={event => setBuyerPhone(event.target.value.replace(/\D/g, ""))}
+                  className="h-11"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-sm font-semibold text-slate-700">Reseller Name / Company *</Label>
+                <div className="relative">
+                  <Input
+                    data-testid="input-buyer-name"
+                    placeholder="Search existing reseller or enter a new company"
+                    autoComplete="off"
+                    value={buyerName}
+                    onFocus={() => setBuyerMenuOpen(true)}
+                    onBlur={() => setBuyerMenuOpen(false)}
+                    onChange={event => {
+                      setBuyerName(event.target.value);
+                      setBuyerMenuOpen(true);
+                    }}
+                    className="h-11"
+                  />
+                  {buyerMenuOpen && matchingBuyers.length > 0 && (
+                    <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border bg-white p-1 shadow-lg">
+                      {matchingBuyers.map(buyer => (
+                        <button
+                          key={buyer.key}
+                          type="button"
+                          onMouseDown={event => event.preventDefault()}
+                          onClick={() => selectBuyer(buyer)}
+                          className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left hover:bg-muted/60"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium">{buyer.name}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              {buyer.phone || "No phone recorded"} · {buyer.sales.length} sale{buyer.sales.length === 1 ? "" : "s"}
+                            </span>
+                          </span>
+                          <span className="ml-3 whitespace-nowrap text-xs font-semibold text-emerald-700">
+                            {formatCurrency(buyer.totalValue)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {buyerName.trim() && !matchingBuyers.some(buyer => buyer.name.toLowerCase() === buyerName.trim().toLowerCase()) && (
+                  <p className="text-xs text-muted-foreground">New reseller — these details will be available to reuse after saving.</p>
+                )}
+              </div>
+            </div>
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-sm font-semibold text-slate-700">Reseller GSTIN</Label>
+                <Input
+                  data-testid="input-buyer-gstin"
+                  placeholder="GSTIN (optional)"
+                  maxLength={15}
+                  value={buyerGstin}
+                  onChange={event => setBuyerGstin(event.target.value.toUpperCase())}
+                  className="h-11"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-sm font-semibold text-slate-700">Sale Date *</Label>
+                <Input data-testid="input-date" type="date" value={date} onChange={event => setDate(event.target.value)} className="h-11" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200">
+          <CardHeader className="border-b bg-slate-50/50 px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-center gap-2">
+              {itemType === "Accessory" ? <Package className="h-5 w-5 text-red-600" /> : <Layers className="h-5 w-5 text-red-600" />}
+              <CardTitle className="text-lg font-bold">{itemType === "Accessory" ? "Accessories" : "PPF (Paint Protection Film)"}</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4 p-4 sm:p-6">
+            <div className="grid grid-cols-2 gap-2">
+              {(["Accessory", "PPF"] as const).map(type => (
+                <button
+                  key={type}
+                  type="button"
+                  data-testid={`button-type-${type}`}
+                  onClick={() => {
+                    setItemType(type);
+                    setSelectedAccessoryId("");
+                    setSelectedBrandId("");
+                    setSelectedRollId("");
+                    setUnitPrice("");
+                    setTotalAmount("");
+                    setQuantity("");
+                    setSqft("");
+                  }}
+                  className={`rounded-md border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                    itemType === type ? "border-red-600 bg-red-50 text-red-700" : "border-slate-200 bg-white text-slate-600 hover:border-red-300"
+                  }`}
+                >
+                  {type === "Accessory" ? "Accessory" : "PPF Roll"}
+                </button>
+              ))}
+            </div>
+
+            {itemType === "Accessory" ? (
+              <>
+                <div className="space-y-1.5">
+                  <Label className="text-sm font-semibold text-slate-700">Accessory *</Label>
+                  <SearchableSelect
+                    data-testid="select-accessory"
+                    value={selectedAccessoryId}
+                    onValueChange={handleAccessorySelect}
+                    placeholder="Select accessory"
+                    searchPlaceholder="Search accessory or category..."
+                    options={accessories.filter(accessory => accessory.quantity > 0).map(accessory => ({
+                      value: accessory.id!,
+                      label: `${accessory.name} (${accessory.category}) — ${accessory.quantity} pcs`,
+                    }))}
+                  />
+                  {selectedAccessory && (
+                    <p className="text-xs text-muted-foreground">
+                      Available: {selectedAccessory.quantity} pcs · Master price: {formatCurrency(selectedAccessory.price)}
+                    </p>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-semibold text-slate-700">Quantity *</Label>
+                    <Input data-testid="input-quantity" type="number" min="1" step="1" value={quantity} onChange={event => setQuantity(event.target.value)} className="h-11" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-semibold text-slate-700">Sale Price per Unit (₹) *</Label>
+                    <Input data-testid="input-unit-price" type="number" min="0" value={unitPrice} onChange={event => setUnitPrice(event.target.value)} className="h-11" />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-semibold text-slate-700">PPF Brand *</Label>
+                    <SearchableSelect
+                      data-testid="select-ppf-brand"
+                      value={selectedBrandId}
+                      onValueChange={handleBrandSelect}
+                      placeholder="Select PPF brand"
+                      searchPlaceholder="Search PPF brand..."
+                      options={ppfs.filter(brand => (brand.rolls ?? []).some(roll => roll.stock > 0)).map(brand => ({
+                        value: brand.id!,
+                        label: brand.name,
+                      }))}
+                    />
+                  </div>
+                  {selectedBrandId && (
+                    <div className="space-y-1.5">
+                      <Label className="text-sm font-semibold text-slate-700">PPF Roll *</Label>
+                      <SearchableSelect
+                        data-testid="select-ppf-roll"
+                        value={selectedRollId}
+                        onValueChange={setSelectedRollId}
+                        placeholder="Select roll"
+                        searchPlaceholder="Search roll..."
+                        options={(selectedBrand?.rolls ?? []).filter(roll => roll.stock > 0).map(roll => ({
+                          value: roll.id!,
+                          label: `${roll.name} — ${roll.stock} sqft`,
+                        }))}
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-semibold text-slate-700">Sqft to Sell *</Label>
+                    <Input
+                      data-testid="input-sqft"
+                      type="number"
+                      min="0.1"
+                      step="0.1"
+                      value={sqft}
+                      onChange={event => setSqft(event.target.value)}
+                      className="h-11"
+                    />
+                    {selectedRoll && sqftVal > selectedRoll.stock && (
+                      <p className="text-xs text-destructive">Exceeds available stock ({selectedRoll.stock} sqft).</p>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-semibold text-slate-700">Current Master Price / sqft</Label>
+                    <div className="flex h-11 items-center rounded-md border bg-slate-50 px-3 font-medium text-slate-700">
+                      {selectedBrand ? formatCurrency(Number(selectedBrand.sellCost) || 0) : "Select a PPF brand"}
+                    </div>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-sm font-semibold text-slate-700">Custom Total Amount (₹) *</Label>
+                  <Input data-testid="input-total-amount" type="number" min="0" value={totalAmount} onChange={event => setTotalAmount(event.target.value)} className="h-11" />
+                  {selectedBrand && sqftVal > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Master price for {sqftVal} sqft: {formatCurrency((Number(selectedBrand.sellCost) || 0) * sqftVal)}. Invoice rate uses your custom total.
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200">
+          <CardHeader className="border-b bg-slate-50/50 px-4 py-3 sm:px-6 sm:py-4">
+            <CardTitle className="text-lg font-bold">Charges and Notes</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 p-4 sm:p-6">
+            <GstSection
+              gstType={gstType}
+              setGstType={setGstType}
+              gstPct={gstPct}
+              setGstPct={setGstPct}
+              hsnCode={hsnCode}
+              setHsnCode={setHsnCode}
+              baseAmount={baseAmount}
+              showPreview={false}
+              compact
+            />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-sm font-semibold text-slate-700">Payment Method</Label>
+                <Select value={paymentMode} onValueChange={setPaymentMode}>
+                  <SelectTrigger data-testid="select-payment-mode" className="h-11"><SelectValue /></SelectTrigger>
+                  <SelectContent>{PAYMENT_MODES.map(method => <SelectItem key={method} value={method}>{method}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-sm font-semibold text-slate-700">Notes</Label>
+                <Input data-testid="input-notes" placeholder="Additional notes for this resale..." value={notes} onChange={event => setNotes(event.target.value)} className="h-11" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200">
+          <CardContent className="space-y-3 p-4 sm:p-6">
+            <h3 className="flex items-center gap-2 text-lg font-bold text-slate-800">
+              <FileText className="h-5 w-5 text-red-600" />
+              Estimated Pricing
+            </h3>
+            <div className="space-y-3 rounded-lg border bg-slate-50 p-4">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-600">
+                  {itemType === "Accessory" ? selectedAccessory?.name || "Accessory" : selectedBrand?.name || "PPF"}
+                  {itemType === "Accessory" && qty > 1 ? ` × ${qty}` : itemType === "PPF" && sqftVal > 0 ? ` · ${sqftVal} sqft` : ""}
+                </span>
+                <span className="font-semibold">{formatCurrency(baseAmount)}</span>
+              </div>
+              <div className="flex justify-between border-t pt-3 text-sm">
+                <span className="text-slate-600">{gstType === "None" || gst <= 0 ? "Subtotal" : `${gstType} GST (${gst}%)`}</span>
+                <span className="font-semibold">{formatCurrency(baseAmount + gstAmount)}</span>
+              </div>
+              <div className="flex justify-between border-t pt-3 text-base font-bold">
+                <span>Total Estimated Cost</span>
+                <span className="text-red-600">{formatCurrency(grandTotal)}</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" onClick={() => { onClose(); resetForm(); }}>Cancel</Button>
+          <Button type="button" onClick={handleSubmit} disabled={mutation.isPending} className="bg-red-600 text-white hover:bg-red-700">
+            {mutation.isPending ? "Creating..." : "Create Resell Invoice"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <section id="resell-sale-form" className="rounded-2xl border border-red-100 bg-white shadow-sm overflow-hidden">
