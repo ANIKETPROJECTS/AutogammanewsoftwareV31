@@ -360,6 +360,9 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
     setSelectedBrandId(v);
     setSelectedRollId("");
     setSqft("");
+    const brand = ppfs.find(item => item.id === v);
+    setUnitPrice(Number(brand?.sellCost || 0).toString());
+    setTotalAmount("");
   };
 
   const mutation = useMutation({
@@ -436,7 +439,7 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
         ppfRollId: selectedRollId,
         ppfRollName: selectedRoll?.name ?? "",
         sqft: sqftVal,
-        unitPrice: unitPriceVal,
+        unitPrice: sqftVal > 0 ? totalAmountVal / sqftVal : unitPriceVal,
         totalAmount: totalAmountVal,
       });
     }
@@ -644,16 +647,22 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
                   )}
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Price per sqft (₹)</Label>
-                  <Input data-testid="input-unit-price" type="number" min="0" placeholder="0"
-                    value={unitPrice} onChange={e => setUnitPrice(e.target.value)} />
+                  <Label>Current Master Price / sqft</Label>
+                  <div className="flex h-10 items-center rounded-md border bg-muted/30 px-3 text-sm font-semibold">
+                    {selectedBrand ? formatCurrency(Number(selectedBrand.sellCost) || 0) : "Select a PPF brand"}
+                  </div>
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <Label>Total Amount (₹) <span className="text-destructive">*</span></Label>
+                <Label>Custom Total Amount (₹) <span className="text-destructive">*</span></Label>
                 <Input data-testid="input-total-amount" type="number" min="0" placeholder="Enter total amount"
                   value={totalAmount} onChange={e => setTotalAmount(e.target.value)} />
+                {selectedBrand && sqftVal > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Master-price reference for {sqftVal} sqft: {formatCurrency((Number(selectedBrand.sellCost) || 0) * sqftVal)}. The invoice rate is calculated from your custom total.
+                  </p>
+                )}
               </div>
             </>
           )}

@@ -31,7 +31,7 @@ import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { ServiceMaster, PPFMaster, AccessoryMaster, JobCard, Inquiry, InsertInquiry, Ticket, Invoice, Quotation, isAccessoryOnlyJobCard, paintingDentingJobItemSchema, paintingDentingPanels } from "@shared/schema";
+import { ServiceMaster, PPFMaster, AccessoryMaster, JobCard, Inquiry, InsertInquiry, Ticket, Invoice, Quotation, ResellOrder, isAccessoryOnlyJobCard, paintingDentingJobItemSchema, paintingDentingPanels } from "@shared/schema";
 import { api } from "@shared/routes";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -67,6 +67,8 @@ import { calculatePpfCharge } from "@shared/ppf-pricing";
 import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
 import { getVehicleMakeOptions, getVehicleModelOptions } from "@/lib/vehicle-catalog";
 import { SelfKioskAppointments, SelfKioskWarranty } from "@/components/self-kiosk-tools";
+import { CreateResellForm, type ResellBuyerProfile } from "@/pages/resell";
+import { buildResellBuyerProfiles } from "@/lib/resell-utils";
 
 function getPpfRollId(roll: any): string {
   const rawId = roll?._id ?? roll?.id ?? roll?.rollId;
@@ -996,6 +998,7 @@ export default function AddJobPage() {
   const [isQuotationMode, setIsQuotationMode] = useState(
     searchParams.get("quotation") === "1" || Boolean(searchParams.get("quotationId")),
   );
+  const [isResellMode, setIsResellMode] = useState(false);
   const [kioskScreen, setKioskScreen] = useState<"home" | "checkin" | "inquiry" | "ticket" | "expenses" | "appointments" | "warranty">(
     isSelfKiosk && searchParams.get("mode") === "checkin" ? "checkin" : "home",
   );
@@ -1024,6 +1027,14 @@ export default function AddJobPage() {
   const { data: jobCards = [], isFetched: isJobCardsFetched } = useQuery<JobCard[]>({
     queryKey: ["/api/job-cards"],
   });
+  const { data: resellOrders = [] } = useQuery<ResellOrder[]>({
+    queryKey: ["/api/resell"],
+    enabled: isResellMode,
+  });
+  const resellBuyers = useMemo(
+    () => buildResellBuyerProfiles(resellOrders),
+    [resellOrders],
+  );
   const { data: savedQuotations = [] } = useQuery<Quotation[]>({
     queryKey: ["/api/quotations"],
     enabled: !isSelfKiosk || isQuotationMode,
@@ -2881,6 +2892,8 @@ export default function AddJobPage() {
             <h1 className="text-xl font-bold leading-tight text-foreground sm:text-2xl">
               {isSelfKiosk
                 ? "Customer Self-Service Check-In"
+                : isResellMode
+                  ? "Create Reseller Sale"
                 : jobId
                   ? "Edit Job Card"
                   : quotationId
@@ -2894,6 +2907,8 @@ export default function AddJobPage() {
             <p className="mt-1 text-xs leading-4 text-muted-foreground sm:text-sm sm:leading-5">
               {isSelfKiosk
                 ? "Enter your details first. Our service advisor will complete the service and billing."
+                : isResellMode
+                  ? "Record an accessory or PPF sale to a reseller without vehicle or service details."
                 : jobId
                   ? `Updating details for job card ${jobToEdit?.jobNo || ""}`
                   : quotationId
@@ -2907,7 +2922,7 @@ export default function AddJobPage() {
           </div>
         </div>
 
-        {!isSelfKiosk && !jobId && (
+        {!isSelfKiosk && !jobId && !isResellMode && (
           <div className={`flex items-center justify-between gap-4 rounded-xl border p-4 transition-colors ${isQuotationMode ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
             <div>
               <p className="font-semibold text-slate-900">
@@ -2926,6 +2941,25 @@ export default function AddJobPage() {
               onCheckedChange={setIsQuotationMode}
               aria-label={quotationId ? "Keep this as a quotation draft" : "Create as quotation draft"}
               data-testid="switch-quotation-mode"
+            />
+          </div>
+        )}
+
+        {!isSelfKiosk && !jobId && !quotationId && !isQuotationMode && (
+          <div className={`flex items-center justify-between gap-4 rounded-xl border p-4 transition-colors ${isResellMode ? "border-violet-300 bg-violet-50" : "border-slate-200 bg-white"}`}>
+            <div>
+              <p className="font-semibold text-slate-900">Reseller Sale</p>
+              <p className="text-sm text-muted-foreground">
+                {isResellMode
+                  ? "Vehicle, service, labor, and painting sections are hidden. Only reseller, PPF, and accessory details are collected."
+                  : "Turn this on to record a reseller purchase without vehicle details or service charges."}
+              </p>
+            </div>
+            <Switch
+              checked={isResellMode}
+              onCheckedChange={setIsResellMode}
+              aria-label="Create a reseller sale"
+              data-testid="switch-reseller-sale-mode"
             />
           </div>
         )}
@@ -2957,6 +2991,7 @@ export default function AddJobPage() {
           </div>
         )}
 
+        <div className={isResellMode ? "hidden" : undefined}>
         <Dialog
           open={isKioskInvoicesOpen}
           onOpenChange={(open) => {
@@ -5303,6 +5338,17 @@ export default function AddJobPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
+
+        {isResellMode && (
+          <CreateResellForm
+            open
+            onClose={() => setIsResellMode(false)}
+            accessories={accessories}
+            ppfs={ppfMasters}
+            buyers={resellBuyers}
+          />
+        )}
       </div>
   );
 
