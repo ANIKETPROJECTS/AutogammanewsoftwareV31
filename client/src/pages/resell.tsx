@@ -348,8 +348,10 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
   const unitPriceVal = parseFloat(unitPrice) || 0;
   const totalAmountVal = parseFloat(totalAmount) || 0;
 
-  // Accessory: auto-calculate from qty × unit price; PPF: manual entry
-  const baseAmount = itemType === "Accessory" ? qty * unitPriceVal : totalAmountVal;
+  // Standard Resell keeps per-unit accessory pricing; Job Card resale accepts one total for the selected quantity.
+  const baseAmount = itemType === "Accessory" && variant !== "jobCard"
+    ? qty * unitPriceVal
+    : totalAmountVal;
 
   const gst = parseFloat(gstPct) || 0;
   const half = gst / 2;
@@ -360,6 +362,7 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
     setSelectedAccessoryId(id);
     const acc = accessories.find(a => a.id === id);
     if (acc) setUnitPrice(acc.price.toString());
+    setTotalAmount("");
   };
 
   const handleBrandSelect = (v: string) => {
@@ -418,7 +421,13 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
       if (selectedAccessory && qty > selectedAccessory.quantity) {
         toast({ title: `Insufficient stock. Available: ${selectedAccessory.quantity} pcs`, variant: "destructive" }); return;
       }
-      if (baseAmount <= 0) { toast({ title: "Unit price must be greater than 0", variant: "destructive" }); return; }
+      if (baseAmount <= 0) {
+        toast({
+          title: variant === "jobCard" ? "Customer total must be greater than 0" : "Unit price must be greater than 0",
+          variant: "destructive",
+        });
+        return;
+      }
       mutation.mutate({
         date, buyerName, buyerPhone, buyerGstin, paymentMode, notes,
         ...gstPayload, itemType,
@@ -426,7 +435,7 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
         accessoryName: selectedAccessory?.name ?? "",
         accessoryCategory: selectedAccessory?.category ?? "",
         quantity: qty,
-        unitPrice: unitPriceVal,
+        unitPrice: variant === "jobCard" ? baseAmount / qty : unitPriceVal,
         totalAmount: baseAmount,
       });
     } else {
@@ -607,11 +616,36 @@ export function CreateResellForm({ open, onClose, accessories, ppfs, buyers, pre
                     <Label className="text-sm font-semibold text-slate-700">Quantity *</Label>
                     <Input data-testid="input-quantity" type="number" min="1" step="1" value={quantity} onChange={event => setQuantity(event.target.value)} className="h-11" />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm font-semibold text-slate-700">Sale Price per Unit (₹) *</Label>
-                    <Input data-testid="input-unit-price" type="number" min="0" value={unitPrice} onChange={event => setUnitPrice(event.target.value)} className="h-11" />
-                  </div>
+                  {variant === "jobCard" ? (
+                    <div className="space-y-1.5">
+                      <Label className="text-sm font-semibold text-slate-700">Master Total for Quantity</Label>
+                      <div className="flex h-11 items-center rounded-md border bg-slate-50 px-3 font-medium text-slate-700">
+                        {selectedAccessory
+                          ? formatCurrency(selectedAccessory.price * qty)
+                          : "Select an accessory"}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Label className="text-sm font-semibold text-slate-700">Sale Price per Unit (₹) *</Label>
+                      <Input data-testid="input-unit-price" type="number" min="0" value={unitPrice} onChange={event => setUnitPrice(event.target.value)} className="h-11" />
+                    </div>
+                  )}
                 </div>
+                {variant === "jobCard" && (
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-semibold text-slate-700">Customer Total for All Units (₹) *</Label>
+                    <Input
+                      data-testid="input-accessory-total-amount"
+                      type="number"
+                      min="0"
+                      placeholder={qty > 0 ? `Enter total for ${qty} pcs` : "Enter total customer amount"}
+                      value={totalAmount}
+                      onChange={event => setTotalAmount(event.target.value)}
+                      className="h-11"
+                    />
+                  </div>
+                )}
               </>
             ) : (
               <>
