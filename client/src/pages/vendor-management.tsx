@@ -13,13 +13,14 @@ import {
   Plus, Search, Building2, Phone, Mail, MapPin, Edit2, Trash2,
   ShoppingCart, Package, CalendarDays, ChevronDown, ChevronUp, X,
   ArrowLeft, LayoutGrid, List, ArrowUpDown, Eye, ChevronLeft, ChevronRight,
-  Upload, FileText,
+  Upload, FileText, Loader2,
 } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Vendor, VendorPurchase, PurchaseItem, PPFMaster, AccessoryMaster, AccessoryCategory, VehicleType } from "@shared/schema";
+import type { VendorPurchaseExtraction } from "@shared/vendor-purchase-extraction";
 import { format } from "date-fns";
 import {
   getItemSellCost, getItemSellTotal as calculateItemSellTotal,
@@ -380,9 +381,9 @@ interface ItemRowProps {
 }
 
 function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes, onChange, onRemove }: ItemRowProps) {
-  const [isNewPPF, setIsNewPPF] = useState(false);
-  const [isNewCategory, setIsNewCategory] = useState(false);
-  const [isNewAccessory, setIsNewAccessory] = useState(false);
+  const [isNewPPF, setIsNewPPF] = useState(Boolean((item as any).__documentNewItem && item.itemType === "PPF"));
+  const [isNewCategory, setIsNewCategory] = useState(Boolean((item as any).__documentNewCategory && item.itemType === "Accessory"));
+  const [isNewAccessory, setIsNewAccessory] = useState(Boolean((item as any).__documentNewItem && item.itemType === "Accessory"));
   const [showVehiclePricing, setShowVehiclePricing] = useState(false);
 
   const filteredAccessories = accessories.filter(a =>
@@ -802,8 +803,11 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       : [emptyItem()]
   );
   const [expandedItemIdx, setExpandedItemIdx] = useState<number>(0);
+  const [itemRowMountId, setItemRowMountId] = useState(0);
   const [documentItemType, setDocumentItemType] = useState<"PPF" | "Accessory" | null>(null);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentExtractionState, setDocumentExtractionState] = useState<"idle" | "extracting" | "success" | "error">("idle");
+  const [documentExtractionMessage, setDocumentExtractionMessage] = useState("");
   const documentInputRef = useRef<HTMLInputElement>(null);
 
   const { data: ppfMasters = [] } = useQuery<PPFMaster[]>({ queryKey: ["/api/masters/ppf"] });
@@ -882,10 +886,140 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
     },
   });
 
-  const handleDocumentUpload = (file: File | undefined) => {
+  const handleDocumentUpload = async (file: File | undefined) => {
     if (!file) return;
     if (!documentItemType) return;
     setDocumentFile(file);
+    setDocumentExtractionState("idle");
+    setDocumentExtractionMessage("");
+
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const mimeType = file.type || (
+      extension === "pdf" ? "application/pdf"
+        : extension === "jpg" || extension === "jpeg" ? "image/jpeg"
+          : extension === "png" ? "image/png" : ""
+    );
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) {
+      setDocumentExtractionState("error");
+      setDocumentExtractionMessage("Choose a PDF, JPG, JPEG, or PNG file.");
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setDocumentExtractionState("error");
+      setDocumentExtractionMessage("This file is larger than 15 MB. Choose a smaller file.");
+      return;
+    }
+
+    setDocumentExtractionState("extracting");
+    setDocumentExtractionMessage("Sending the file to OpenAI for extraction. The file is not saved with the purchase.");
+    try {
+      const response = await fetch(
+        `/api/vendor-purchases/extract?itemType=${encodeURIComponent(documentItemType)}`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": mimeType,
+            "X-File-Name": encodeURIComponent(file.name),
+          },
+          body: file,
+        },
+      );
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.message || "Document extraction failed.");
+
+      const extracted = body as VendorPurchaseExtraction;
+      if (!extracted.items.length) {
+        setDocumentExtractionState("success");
+        setDocumentExtractionMessage("No matching item rows were identified. Fill the item fields manually.");
+        toast({
+          title: "No item rows found",
+          description: "The file was read, but no matching purchase items were identified. You can fill them manually.",
+        });
+        return;
+      }
+
+      const normalize = (value: unknown) => String(value || "").trim().toLocaleLowerCase();
+      const extractedItems = extracted.items.map((line) => {
+        const name = line.name || "";
+        if (documentItemType === "PPF") {
+          const matchedPPF = ppfMasters.find((master) => normalize(master.name) === normalize(name));
+          const sellCost = Number(matchedPPF?.sellCost) || 0;
+          return {
+            ...emptyItem(),
+            itemType: "PPF",
+            name: matchedPPF?.name || name,
+            rollName: line.rollName || "",
+            hsnCode: line.hsnCode || "",
+            quantity: line.quantity ?? 0,
+            unit: "sqft",
+            unitPrice: line.cost ?? 0,
+            purchaseCost: line.purchaseCostReference ?? 0,
+            supplierCostBasis: "unitPrice",
+            sellCost,
+            sellingPrice: sellCost,
+            __documentNewItem: Boolean(name && !matchedPPF),
+          };
+        }
+
+        const requestedCategory = line.categoryName || "";
+        const matchedCategory = categories.find(
+          (category) => normalize(category.name) === normalize(requestedCategory),
+        );
+        const matchedAccessory = accessories.find((accessory) =>
+          normalize(accessory.name) === normalize(name) &&
+          (!requestedCategory || normalize(accessory.category) === normalize(requestedCategory)),
+        );
+        const categoryName = matchedAccessory?.category || matchedCategory?.name || requestedCategory;
+        const sellCost = Number(matchedAccessory?.price) || 0;
+        return {
+          ...emptyItem(),
+          itemType: "Accessory",
+          categoryName,
+          name: matchedAccessory?.name || name,
+          hsnCode: line.hsnCode || "",
+          quantity: line.quantity ?? 0,
+          unit: line.unit || "pcs",
+          purchaseCost: line.cost ?? 0,
+          supplierCostBasis: "purchaseCost",
+          sellCost,
+          sellingPrice: sellCost,
+          __documentNewCategory: Boolean(categoryName && !matchedCategory && !matchedAccessory),
+          __documentNewItem: Boolean(name && !matchedAccessory),
+        };
+      });
+
+      setItems(extractedItems);
+      setExpandedItemIdx(0);
+      setItemRowMountId((current) => current + 1);
+      if (extracted.receivedDate) setReceivedDate(extracted.receivedDate);
+      if (extracted.gstType) {
+        setGstType(extracted.gstType);
+        setGstPercent(
+          extracted.gstType === "none" || extracted.gstRate == null
+            ? ""
+            : String(extracted.gstRate),
+        );
+      }
+      if (!notes.trim()) {
+        const noteParts = [
+          extracted.documentNumber ? `Document No: ${extracted.documentNumber}` : "",
+          extracted.documentDate ? `Document Date: ${extracted.documentDate}` : "",
+        ].filter(Boolean);
+        if (noteParts.length) setNotes(noteParts.join(" · "));
+      }
+
+      setDocumentExtractionState("success");
+      setDocumentExtractionMessage(
+        `Found ${extractedItems.length} ${extractedItems.length === 1 ? "item" : "items"}. Review the prefilled fields before recording.`,
+      );
+      toast({ title: "Purchase fields prefilled", description: "Review every extracted value before recording the purchase." });
+    } catch (error: any) {
+      const message = error?.message || "Document extraction failed. Try again.";
+      setDocumentExtractionState("error");
+      setDocumentExtractionMessage(message);
+      toast({ title: "Could not extract document", description: message, variant: "destructive" });
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -942,6 +1076,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
     const purchaseItems = validItems.map((item: any) => {
       const {
         legacyPurchaseCost,
+        __documentNewItem,
+        __documentNewCategory,
         ...purchaseItem
       } = item;
       return {
@@ -1009,7 +1145,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-foreground">Add invoice or packing list</h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                Choose one PDF, JPG, JPEG, or PNG. The file is only selected here; it is not processed or saved.
+                Upload one PDF, JPG, JPEG, or PNG. ChatGPT reads it to prefill this form; the file is not saved with the purchase.
               </p>
             </div>
             <input
@@ -1028,11 +1164,15 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               variant="outline"
               size="sm"
               className="flex-shrink-0"
-              disabled={!documentItemType}
+              disabled={!documentItemType || documentExtractionState === "extracting"}
               onClick={() => documentInputRef.current?.click()}
             >
-              <Upload className="mr-1.5 h-3.5 w-3.5" />
-              {documentFile ? "Replace file" : "Add file"}
+              {documentExtractionState === "extracting"
+                ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                : <Upload className="mr-1.5 h-3.5 w-3.5" />}
+              {documentExtractionState === "extracting"
+                ? "Reading..."
+                : documentFile ? "Replace file" : "Add file"}
             </Button>
           </div>
 
@@ -1041,6 +1181,22 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               <FileText className="h-3 w-3 flex-shrink-0" />
               <span className="truncate">{documentFile.name}</span>
             </span>
+          )}
+
+          {documentExtractionMessage && (
+            <p
+              role="status"
+              data-testid="text-document-extraction-status"
+              className={`rounded-md px-3 py-2 text-xs ${
+                documentExtractionState === "error"
+                  ? "bg-destructive/10 text-destructive"
+                  : documentExtractionState === "success"
+                    ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                    : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {documentExtractionMessage}
+            </p>
           )}
 
         </section>
@@ -1103,7 +1259,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
         {/* Active item card — only one shown at a time */}
         {items[expandedItemIdx] && (
           <ItemRow
-            key={expandedItemIdx}
+            key={`${expandedItemIdx}-${itemRowMountId}`}
             idx={expandedItemIdx}
             item={items[expandedItemIdx]}
             ppfMasters={ppfMasters}

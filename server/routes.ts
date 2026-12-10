@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import express from "express";
 import { createServer, type Server } from "http";
 import {
   storage,
@@ -43,6 +44,7 @@ import { purchaseItemsNeedMasterSync } from "@shared/vendor-purchase-cost";
 import { getResellStockChanges, type ResellStockChange } from "@shared/resell-inventory";
 import { planInvoiceFinancialYearMigration } from "@shared/invoice-numbering";
 import { UPI_GPAY_PAYMENT_METHOD } from "@shared/payment-methods";
+import { extractVendorPurchaseDocument, PurchaseDocumentExtractionError } from "./vendor-purchase-document-extraction";
 import {
   getItemSellCost,
   getVendorItemPurchaseCost,
@@ -2614,6 +2616,66 @@ app.use((req, res, next) => {
     const purchases = await storage.getVendorPurchases(vendorId);
     res.json(purchases);
   });
+
+  app.post(
+    "/api/vendor-purchases/extract",
+    (req, res, next) => {
+      if (!(req.session as any).userId) return res.status(401).json({ message: "Unauthorized" });
+      next();
+    },
+    express.raw({
+      type: ["application/pdf", "image/jpeg", "image/png"],
+      limit: "15mb",
+    }),
+    async (req, res) => {
+      const itemType = req.query.itemType;
+      if (itemType !== "PPF" && itemType !== "Accessory") {
+        return res.status(400).json({ message: "Choose PPF or Accessory before uploading a document." });
+      }
+      const mimeType = req.get("Content-Type")?.split(";")[0].trim();
+      if (mimeType !== "application/pdf" && mimeType !== "image/jpeg" && mimeType !== "image/png") {
+        return res.status(415).json({ message: "Upload a PDF, JPG, JPEG, or PNG file." });
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ message: "The uploaded file is empty." });
+      }
+
+      const encodedName = req.get("X-File-Name") || "purchase-document";
+      let filename = encodedName;
+      try {
+        filename = decodeURIComponent(encodedName);
+      } catch {
+        return res.status(400).json({ message: "The uploaded file name is invalid." });
+      }
+      filename = filename.split(/[\\/]/).pop()?.slice(0, 180) || "purchase-document";
+
+      try {
+        const extraction = await extractVendorPurchaseDocument(
+          req.body,
+          mimeType,
+          filename,
+          itemType,
+        );
+        const expectedDocumentType = itemType === "PPF" ? "ppf" : "accessory";
+        if (
+          extraction.documentType !== "unknown" &&
+          extraction.documentType !== expectedDocumentType
+        ) {
+          const documentLabel = extraction.documentType === "ppf" ? "a PPF" : "an Accessory";
+          return res.status(422).json({
+            message: `This looks like ${documentLabel} document. Change the selected purchase type and upload it again.`,
+          });
+        }
+        return res.json(extraction);
+      } catch (error: any) {
+        if (error instanceof PurchaseDocumentExtractionError) {
+          return res.status(error.status).json({ message: error.message });
+        }
+        console.error("[vendor-purchase-extraction] Extraction failed:", error?.message || error);
+        return res.status(502).json({ message: "Document extraction failed. Try again." });
+      }
+    },
+  );
 
   app.get("/api/vendor-purchases/:id", async (req, res) => {
     const purchase = await storage.getVendorPurchase(req.params.id);
