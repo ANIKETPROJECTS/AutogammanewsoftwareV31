@@ -69,12 +69,15 @@ async function filePages(file: File): Promise<HTMLCanvasElement[]> {
   }
 }
 
-export async function readPurchaseDocuments(
-  files: File[],
+export async function readPurchaseDocument(
+  file: File,
   onProgress?: (progress: number, label: string) => void,
 ): Promise<{ text: string; pagesProcessed: number }> {
-  if (!files.length) throw new Error("Choose at least one PDF or image.");
-  if (files.length > 5) throw new Error("Choose no more than five documents at a time.");
+  if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type) &&
+    !/\.(pdf|jpe?g|png)$/i.test(file.name)) {
+    throw new Error(`${file.name} is not a supported file. Use PDF, JPG, JPEG, or PNG.`);
+  }
+  const pages = await filePages(file);
 
   const worker = await createWorker("eng", 1, {
     logger: (message) => {
@@ -84,35 +87,25 @@ export async function readPurchaseDocuments(
     },
   });
 
-  const extracted: string[] = [];
-  let pageCount = 0;
   try {
-    for (const file of files) {
-      if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type) &&
-        !/\.(pdf|jpe?g|png)$/i.test(file.name)) {
-        throw new Error(`${file.name} is not a supported file. Use PDF, JPG, JPEG, or PNG.`);
-      }
-      const pages = await filePages(file);
-      for (let index = 0; index < pages.length; index += 1) {
-        const page = pages[index];
-        pageCount += 1;
-        onProgress?.(0, `Reading ${file.name}, page ${index + 1} of ${pages.length}…`);
-        let best = await worker.recognize(page, { rotateAuto: true });
+    const extracted: string[] = [];
+    for (let index = 0; index < pages.length; index += 1) {
+      const page = pages[index];
+      onProgress?.(0, `Reading ${file.name}, page ${index + 1} of ${pages.length}…`);
+      let best = await worker.recognize(page, { rotateAuto: true });
 
-        // Phone photos of landscape invoices are often saved sideways. Retry
-        // both orientations only when the first pass found very little text.
-        if (best.data.confidence < 42) {
-          for (const degrees of [90, -90] as const) {
-            const candidate = await worker.recognize(rotateCanvas(page, degrees), { rotateAuto: true });
-            if (candidate.data.confidence > best.data.confidence) best = candidate;
-          }
+      // Phone photos of landscape invoices are often saved sideways. Retry
+      // both orientations only when the first pass found very little text.
+      if (best.data.confidence < 42) {
+        for (const degrees of [90, -90] as const) {
+          const candidate = await worker.recognize(rotateCanvas(page, degrees), { rotateAuto: true });
+          if (candidate.data.confidence > best.data.confidence) best = candidate;
         }
-        extracted.push(`--- ${file.name} · page ${index + 1} ---\n${best.data.text}`);
       }
+      extracted.push(`--- ${file.name} · page ${index + 1} ---\n${best.data.text}`);
     }
+    return { text: extracted.join("\n\n"), pagesProcessed: pages.length };
   } finally {
     await worker.terminate();
   }
-
-  return { text: extracted.join("\n\n"), pagesProcessed: pageCount };
 }

@@ -574,6 +574,10 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
         </button>
       </div>
 
+      {ocrConfidence && !item.name && (
+        <p className="px-4 pb-2 text-[10px] font-medium text-amber-700">Item: Select manually from Masters</p>
+      )}
+
       {ocrConfidence && item.itemType === "Accessory" && !item.categoryName && (
         <p className="px-4 pb-2 text-[10px] font-medium text-amber-700">Category: Fill manually</p>
       )}
@@ -591,6 +595,9 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
           <p className="mt-1 text-[11px] text-muted-foreground">
             This name will appear in PPF Masters.
           </p>
+          {ocrConfidence && !(item as any).rollName && (
+            <p className="mt-1 text-[10px] font-medium text-amber-700">Roll / Batch name: Fill manually</p>
+          )}
         </div>
       )}
 
@@ -830,11 +837,11 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       : [emptyItem()]
   );
   const [expandedItemIdx, setExpandedItemIdx] = useState<number>(0);
-  const [documentFiles, setDocumentFiles] = useState<File[]>([]);
+  const [documentItemType, setDocumentItemType] = useState<"PPF" | "Accessory" | null>(null);
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentStatus, setDocumentStatus] = useState<"idle" | "reading" | "done" | "error">("idle");
   const [documentProgress, setDocumentProgress] = useState(0);
   const [documentStatusText, setDocumentStatusText] = useState("");
-  const [documentDraft, setDocumentDraft] = useState<{ count: number; text: string; pages: number } | null>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
 
   const { data: ppfMasters = [] } = useQuery<PPFMaster[]>({ queryKey: ["/api/masters/ppf"] });
@@ -851,6 +858,31 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
   };
   const removeItem = (idx: number) => setItems(prev => prev.filter((_, i) => i !== idx));
   const updateItem = (idx: number, updated: any) => setItems(prev => prev.map((item, i) => i === idx ? updated : item));
+  const selectDocumentItemType = (itemType: "PPF" | "Accessory") => {
+    setDocumentItemType(itemType);
+    setDocumentStatus("idle");
+    setDocumentStatusText("");
+    setItems((current) => {
+      const first = current[0];
+      if (
+        current.length !== 1 ||
+        first.name ||
+        first.hsnCode ||
+        first.rollName ||
+        (first.itemType === "PPF" && Number(first.quantity) > 0) ||
+        Number(first.unitPrice) > 0 ||
+        Number(first.purchaseCost) > 0 ||
+        (first.itemType === "Accessory" && Number(first.quantity) > 1)
+      ) return current;
+      return [{
+        ...emptyItem(),
+        itemType,
+        quantity: itemType === "PPF" ? 0 : 1,
+        unit: itemType === "PPF" ? "sqft" : "pcs",
+        supplierCostBasis: itemType === "PPF" ? "unitPrice" : "purchaseCost",
+      }];
+    });
+  };
 
   const total = items.reduce((sum, i) => sum + getItemCost(i), 0);
   const ppfOnly = items.every(i => i.itemType === "PPF");
@@ -890,17 +922,19 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
     },
   });
 
-  const handleDocumentUpload = async (fileList: FileList | null) => {
-    const files = Array.from(fileList || []);
-    if (!files.length) return;
-    setDocumentFiles(files);
+  const handleDocumentUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (!documentItemType) {
+      toast({ title: "Choose an item type first", description: "Select PPF or Accessory before uploading the document." });
+      return;
+    }
+    setDocumentFile(file);
     setDocumentStatus("reading");
     setDocumentProgress(0);
     setDocumentStatusText("Preparing documents…");
-    setDocumentDraft(null);
     try {
-      const { readPurchaseDocuments } = await import("@/lib/vendor-purchase-document");
-      const result = await readPurchaseDocuments(files, (progress, label) => {
+      const { readPurchaseDocument } = await import("@/lib/vendor-purchase-document");
+      const result = await readPurchaseDocument(file, (progress, label) => {
         setDocumentProgress(progress);
         setDocumentStatusText(label);
       });
@@ -912,13 +946,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
           sellCost: accessory.price,
         })),
         categories: categories.map((category) => category.name),
-      });
-      draft.pagesProcessed = result.pagesProcessed;
-      setDocumentDraft({
-        count: draft.items.length,
-        text: draft.text,
-        pages: draft.pagesProcessed,
-      });
+      }, documentItemType);
       if (draft.items.length) {
         setItems(draft.items);
         setExpandedItemIdx(0);
@@ -928,23 +956,12 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
         setGstType(draft.gstType);
         if (draft.gstPercent) setGstPercent(draft.gstPercent);
       }
-      const documentNotes = [
-        draft.invoiceNumber ? `Supplier invoice: ${draft.invoiceNumber}` : "",
-        draft.invoiceDate ? `Invoice date: ${draft.invoiceDate}` : "",
-      ].filter(Boolean);
-      if (documentNotes.length) {
-        setNotes((current) => {
-          const existing = current.trim();
-          const missing = documentNotes.filter((note) => !existing.includes(note));
-          return [existing, ...missing].filter(Boolean).join("\n");
-        });
-      }
       setDocumentStatus("done");
       setDocumentProgress(100);
       setDocumentStatusText(
         draft.items.length
-          ? `Read ${result.pagesProcessed} page${result.pagesProcessed === 1 ? "" : "s"} and suggested ${draft.items.length} item row${draft.items.length === 1 ? "" : "s"}. Review every value before recording.`
-          : `Read ${result.pagesProcessed} page${result.pagesProcessed === 1 ? "" : "s"}, but could not confidently identify item rows. Fill the form manually and use the extracted text below as a reference.`,
+          ? `Read ${result.pagesProcessed} page${result.pagesProcessed === 1 ? "" : "s"} and filled ${draft.items.length} ${documentItemType} row${draft.items.length === 1 ? "" : "s"}. Review the filled values; missing fields are marked "Fill manually".`
+          : `Read ${result.pagesProcessed} page${result.pagesProcessed === 1 ? "" : "s"}, but found no clear ${documentItemType} item rows. The purchase form is ready for manual entry.`,
       );
     } catch (error: any) {
       setDocumentStatus("error");
@@ -1056,6 +1073,25 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       {/* Optional, local-only invoice/packing-list OCR */}
       {!purchase && (
         <section className="rounded-xl border border-dashed border-primary/40 bg-primary/[0.025] p-4 sm:p-5 space-y-3">
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">What type of item is on this document?</p>
+            <div className="grid grid-cols-2 gap-2 sm:max-w-sm">
+              {(["PPF", "Accessory"] as const).map((itemType) => (
+                <Button
+                  key={itemType}
+                  type="button"
+                  data-testid={`button-document-type-${itemType.toLowerCase()}`}
+                  variant={documentItemType === itemType ? "default" : "outline"}
+                  className="h-9"
+                  disabled={documentStatus === "reading"}
+                  onClick={() => selectDocumentItemType(itemType)}
+                >
+                  {itemType}
+                </Button>
+              ))}
+            </div>
+          </div>
+
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <FileText className="h-4 w-4" />
@@ -1063,7 +1099,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-foreground">Upload invoice or packing list</h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                PDF, JPG, JPEG, or PNG. Upload up to 5 files. Text is read in this browser and is not attached to the saved purchase.
+                Choose one PDF, JPG, JPEG, or PNG. The document is read in this browser and is not attached to the saved purchase.
               </p>
             </div>
             <input
@@ -1071,10 +1107,9 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               data-testid="input-purchase-document"
               type="file"
               accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-              multiple
               className="hidden"
               onChange={(event) => {
-                void handleDocumentUpload(event.currentTarget.files);
+                void handleDocumentUpload(event.currentTarget.files?.[0]);
                 event.currentTarget.value = "";
               }}
             />
@@ -1083,25 +1118,21 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               variant="outline"
               size="sm"
               className="flex-shrink-0"
-              disabled={documentStatus === "reading"}
+              disabled={documentStatus === "reading" || !documentItemType}
               onClick={() => documentInputRef.current?.click()}
             >
               {documentStatus === "reading"
                 ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                 : <Upload className="mr-1.5 h-3.5 w-3.5" />}
-              {documentStatus === "reading" ? "Reading…" : documentFiles.length ? "Replace files" : "Upload files"}
+              {documentStatus === "reading" ? "Reading…" : documentFile ? "Replace file" : "Upload file"}
             </Button>
           </div>
 
-          {documentFiles.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {documentFiles.map((file, index) => (
-                <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-background px-2 py-1 text-[11px] text-muted-foreground">
-                  <FileText className="h-3 w-3 flex-shrink-0" />
-                  <span className="truncate">{file.name}</span>
-                </span>
-              ))}
-            </div>
+          {documentFile && (
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-background px-2 py-1 text-[11px] text-muted-foreground">
+              <FileText className="h-3 w-3 flex-shrink-0" />
+              <span className="truncate">{documentFile.name}</span>
+            </span>
           )}
 
           {documentStatus === "reading" && (
@@ -1127,16 +1158,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             </div>
           )}
 
-          {documentDraft?.text && (
-            <details className="rounded-md border border-border/60 bg-background px-3 py-2">
-              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-                View extracted text
-              </summary>
-              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground">
-                {documentDraft.text}
-              </pre>
-            </details>
-          )}
         </section>
       )}
 
@@ -1337,6 +1358,9 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             value={receivedDate}
             onChange={e => setReceivedDate(e.target.value)}
           />
+          {documentStatus === "done" && !receivedDate && (
+            <p className="text-[10px] font-medium text-amber-700">Fill manually if available on the document</p>
+          )}
         </div>
         <div className="space-y-1">
           <Label>Notes</Label>
@@ -1373,6 +1397,9 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             ))}
           </div>
         </div>
+        {documentStatus === "done" && (
+          <p className="text-[11px] text-muted-foreground">Payment status and payment records are not inferred from the invoice. Check them manually.</p>
+        )}
 
         {paymentStatus !== "unpaid" && (
           <div className="space-y-3">
