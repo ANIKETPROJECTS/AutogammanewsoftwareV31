@@ -981,11 +981,11 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* Optional, local-only invoice/packing-list OCR */}
+      {/* Invoice or packing-list file selection */}
       {!purchase && (
         <section className="rounded-xl border border-dashed border-primary/40 bg-primary/[0.025] p-4 sm:p-5 space-y-3">
           <div>
-            <p className="mb-2 text-xs font-medium text-muted-foreground">What type of item is on this document?</p>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Select the purchase type before adding a file</p>
             <div className="grid grid-cols-2 gap-2 sm:max-w-sm">
               {(["PPF", "Accessory"] as const).map((itemType) => (
                 <Button
@@ -994,7 +994,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
                   data-testid={`button-document-type-${itemType.toLowerCase()}`}
                   variant={documentItemType === itemType ? "default" : "outline"}
                   className="h-9"
-                  disabled={documentStatus === "reading"}
                   onClick={() => selectDocumentItemType(itemType)}
                 >
                   {itemType}
@@ -1008,9 +1007,9 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               <FileText className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-foreground">Upload invoice or packing list</h3>
+              <h3 className="text-sm font-semibold text-foreground">Add invoice or packing list</h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                Choose one PDF, JPG, JPEG, or PNG. The document is read in this browser and is not attached to the saved purchase.
+                Choose one PDF, JPG, JPEG, or PNG. The file is only selected here; it is not processed or saved.
               </p>
             </div>
             <input
@@ -1020,7 +1019,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
               className="hidden"
               onChange={(event) => {
-                void handleDocumentUpload(event.currentTarget.files?.[0]);
+                handleDocumentUpload(event.currentTarget.files?.[0]);
                 event.currentTarget.value = "";
               }}
             />
@@ -1029,13 +1028,11 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               variant="outline"
               size="sm"
               className="flex-shrink-0"
-              disabled={documentStatus === "reading" || !documentItemType}
+              disabled={!documentItemType}
               onClick={() => documentInputRef.current?.click()}
             >
-              {documentStatus === "reading"
-                ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                : <Upload className="mr-1.5 h-3.5 w-3.5" />}
-              {documentStatus === "reading" ? "Reading…" : documentFile ? "Replace file" : "Upload file"}
+              <Upload className="mr-1.5 h-3.5 w-3.5" />
+              {documentFile ? "Replace file" : "Add file"}
             </Button>
           </div>
 
@@ -1044,29 +1041,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               <FileText className="h-3 w-3 flex-shrink-0" />
               <span className="truncate">{documentFile.name}</span>
             </span>
-          )}
-
-          {documentStatus === "reading" && (
-            <div className="space-y-1.5">
-              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.max(8, documentProgress)}%` }} />
-              </div>
-              <p role="status" className="text-xs text-muted-foreground">{documentStatusText}</p>
-            </div>
-          )}
-
-          {documentStatus === "done" && (
-            <div className="flex items-start gap-2 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
-              <p>{documentStatusText}</p>
-            </div>
-          )}
-
-          {documentStatus === "error" && (
-            <div role="alert" className="flex items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
-              <p>{documentStatusText}</p>
-            </div>
           )}
 
         </section>
@@ -1129,7 +1103,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
         {/* Active item card — only one shown at a time */}
         {items[expandedItemIdx] && (
           <ItemRow
-            key={`${expandedItemIdx}-${items[expandedItemIdx]?.ocrNewProduct ? "new-item" : "catalog-item"}-${items[expandedItemIdx]?.ocrNewCategory ? "new-category" : "catalog-category"}`}
+            key={expandedItemIdx}
             idx={expandedItemIdx}
             item={items[expandedItemIdx]}
             ppfMasters={ppfMasters}
@@ -1208,12 +1182,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
               ))}
             </div>
           </div>
-          {documentStatus === "done" && gstType === "none" && (
-            <p className="text-[11px] font-medium text-amber-700">
-              GST was not clearly detected. Check the document and fill this section manually if GST applies.
-            </p>
-          )}
-
           {gstType !== "none" && (
             <div className="space-y-2.5">
               <p className="text-xs text-muted-foreground">
@@ -1269,9 +1237,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             value={receivedDate}
             onChange={e => setReceivedDate(e.target.value)}
           />
-          {documentStatus === "done" && !receivedDate && (
-            <p className="text-[10px] font-medium text-amber-700">Fill manually if available on the document</p>
-          )}
         </div>
         <div className="space-y-1">
           <Label>Notes</Label>
@@ -1308,10 +1273,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             ))}
           </div>
         </div>
-        {documentStatus === "done" && (
-          <p className="text-[11px] text-muted-foreground">Payment status and payment records are not inferred from the invoice. Check them manually.</p>
-        )}
-
         {paymentStatus !== "unpaid" && (
           <div className="space-y-3">
             {paymentRecords.length === 0 && (

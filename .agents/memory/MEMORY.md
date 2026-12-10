@@ -8,7 +8,7 @@
 - [AtWassup conversation counts](atwassup-conversation-counts.md) — page full status histories; count Open by `windowOpen` because API status `OPEN` includes closed 24-hour windows.
 - [Invoice PDF browser portability](invoice-pdf-browser-portability.md) — verify headless Chrome actually wrote a PDF; retain a server-side fallback and support standard VPS Chrome paths.
 - [Vendor purchase pricing](accessory-purchase-sale-pricing.md) — preserve Master sale prices; the separate informational Purchase Cost must not affect totals, payments or stock.
-- [Vendor invoice OCR](vendor-invoice-draft-import.md) — choose PPF or Accessory first; extract only matching fields into a draft and keep the original document local.
+- [Purchase file intake scope](vendor-invoice-draft-import.md) — keep the PPF/Accessory picker; do not process files until the user explicitly requests extraction.
 - [Resell job-card entry](resell-job-card-entry.md) — start resale from the Job Card flow, but retain reseller invoices and stock handling as Resell records.
 - [Complimentary service catalog](complimentary-service-catalog.md) — allow multiple free items per job while routing each to one invoice and excluding them from bill totals.
 - [Warranty and PPF follow-up display](warranty-ppf-follow-up-separation.md) — Warranty shows recorded warranties only; inspections sync locally per MongoDB and show Meta acceptance only.
