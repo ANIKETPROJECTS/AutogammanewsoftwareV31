@@ -22,12 +22,14 @@ test("accepts nullable extraction fields so uncertain values stay blank", () => 
       rollCount: 1,
       hsnCode: "3919",
       quantity: 250,
+      netWeightKg: 9.75,
       unitCost: 37500,
       purchaseCostReference: null,
     }],
   });
 
   assert.equal(parsed.items[0].unitCost, 37500);
+  assert.equal(parsed.items[0].netWeightKg, 9.75);
   assert.equal(parsed.items[0].purchaseCostReference, null);
   assert.equal(parsed.gstType, null);
 });

@@ -25,6 +25,7 @@ const ppfItemSchema = z.object({
   rollCount: z.number().int().min(1).max(100).nullable(),
   hsnCode: z.string().trim().nullable(),
   quantity: z.number().finite().nonnegative().nullable(),
+  netWeightKg: z.number().finite().nonnegative().nullable(),
   unitCost: z.number().finite().nonnegative().nullable(),
   purchaseCostReference: z.number().finite().nonnegative().nullable(),
 });
@@ -58,3 +59,14 @@ export const vendorPurchaseExtractionSchemas = {
 export type PpfPurchaseExtraction = z.infer<typeof ppfPurchaseExtractionSchema>;
 export type AccessoryPurchaseExtraction = z.infer<typeof accessoryPurchaseExtractionSchema>;
 export type VendorPurchaseExtraction = PpfPurchaseExtraction | AccessoryPurchaseExtraction;
+
+export type VendorPurchaseExtractionUsage = {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  estimatedCostInr: number | null;
+};
+
+export type VendorPurchaseExtractionResponse = VendorPurchaseExtraction & {
+  usage: VendorPurchaseExtractionUsage;
+};

@@ -13,7 +13,15 @@ test("sends exactly one focused structured request for each uploaded file", asyn
   globalThis.fetch = (async (_input, init) => {
     requestCount += 1;
     lastRequest = JSON.parse(String(init?.body));
-    return new Response(JSON.stringify({ output_text: JSON.stringify(nextOutput) }), {
+    return new Response(JSON.stringify({
+      output_text: JSON.stringify(nextOutput),
+      usage: {
+        input_tokens: 2023,
+        input_tokens_details: { cached_tokens: 0 },
+        output_tokens: 1152,
+        total_tokens: 3175,
+      },
+    }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -35,6 +43,7 @@ test("sends exactly one focused structured request for each uploaded file", asyn
         rc: 2,
         h: null,
         q: 500,
+        w: 10.4,
         c: 50000,
         ref: null,
       }, {
@@ -43,6 +52,7 @@ test("sends exactly one focused structured request for each uploaded file", asyn
         rc: null,
         h: null,
         q: 700,
+        w: null,
         c: 7000,
         ref: null,
       }],
@@ -56,12 +66,21 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.equal(requestCount, 1);
     assert.equal(ppfResult.items.length, 3);
     assert.equal(ppfResult.items[0].quantity, 250);
+    assert.equal(ppfResult.items[0].netWeightKg, 5.2);
     assert.equal(ppfResult.items[0].unitCost, 25000);
     assert.equal(ppfResult.items[0].purchaseCostReference, null);
     assert.equal("c" in ppfResult.items[0], false);
+    assert.equal("w" in ppfResult.items[0], false);
     assert.equal(ppfResult.items[1].quantity, 250);
     assert.equal(ppfResult.items[2].quantity, null);
+    assert.equal(ppfResult.items[2].netWeightKg, null);
     assert.equal(ppfResult.items[2].unitCost, null);
+    assert.deepEqual(ppfResult.usage, {
+      inputTokens: 2023,
+      outputTokens: 1152,
+      totalTokens: 3175,
+      estimatedCostInr: 1.44,
+    });
     assert.equal(lastRequest.model, "gpt-6.1-sol");
     assert.equal(lastRequest.input.length, 1);
     assert.equal(lastRequest.input[0].content.length, 2);
@@ -70,12 +89,13 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.match(lastRequest.input[0].content[0].text, /roll\/batch ID/);
     assert.match(lastRequest.input[0].content[0].text, /QTY SQ\.FTS/);
     assert.match(lastRequest.input[0].content[0].text, /PRODUCT WISE SUMMARY/);
+    assert.match(lastRequest.input[0].content[0].text, /Net Wt \(kg\)/);
     assert.match(lastRequest.input[0].content[0].text, /form adds tax/);
     assert.match(lastRequest.input[0].content[0].text, /c fills Unit Cost and affects totals/);
     assert.match(lastRequest.input[0].content[0].text, /ref fills Purchase Cost and is reference-only/);
     assert.deepEqual(
       Object.keys(lastRequest.text.format.schema.properties.i.items.properties),
-      ["n", "rl", "rc", "h", "q", "c", "ref"],
+      ["n", "rl", "rc", "h", "q", "w", "c", "ref"],
     );
 
     requestCount = 0;

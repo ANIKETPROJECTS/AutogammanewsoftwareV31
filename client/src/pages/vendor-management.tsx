@@ -20,7 +20,10 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Vendor, VendorPurchase, PurchaseItem, PPFMaster, AccessoryMaster, AccessoryCategory, VehicleType } from "@shared/schema";
-import type { VendorPurchaseExtraction } from "@shared/vendor-purchase-extraction";
+import type {
+  VendorPurchaseExtractionResponse,
+  VendorPurchaseExtractionUsage,
+} from "@shared/vendor-purchase-extraction";
 import { format } from "date-fns";
 import {
   getItemSellCost, getItemSellTotal as calculateItemSellTotal,
@@ -574,8 +577,10 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
 
       {/* Data fields — two spacious rows */}
       <div className="border-t border-border/40 bg-muted/20 px-4 py-4 space-y-4">
-        {/* Row A: HSN Code + Qty + Unit */}
-        <div className="grid grid-cols-[1fr_100px_100px] gap-4">
+        {/* Row A: HSN Code + Qty + Unit + PPF net weight */}
+        <div className={item.itemType === "PPF"
+          ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[1fr_100px_100px_130px] gap-4"
+          : "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[1fr_100px_100px] gap-4"}>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">HSN Code</label>
             <HsnCombobox value={(item as any).hsnCode || ""} onChange={v => onChange(idx, { ...item, hsnCode: v })} idx={idx} />
@@ -585,8 +590,8 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
               {item.itemType === "PPF" ? "Stock (sqft)" : "Quantity"}
             </label>
             <Input data-testid={`input-item-qty-${idx}`} className="h-9 text-sm text-center"
-              type="number" min={0} placeholder="0" value={item.quantity}
-              onChange={e => onChange(idx, { ...item, quantity: Number(e.target.value) })} />
+              type="number" min={0} placeholder="0" value={item.quantity ?? ""}
+              onChange={e => onChange(idx, { ...item, quantity: e.target.value === "" ? null : Number(e.target.value) })} />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">Unit</label>
@@ -607,6 +612,25 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
               </Select>
             )}
           </div>
+          {item.itemType === "PPF" && (
+            <div className="space-y-1.5">
+              <label htmlFor={`net-weight-${idx}`} className="text-xs font-medium text-muted-foreground">Net Weight (kg)</label>
+              <Input
+                id={`net-weight-${idx}`}
+                data-testid={`input-item-net-weight-${idx}`}
+                className="h-9 text-sm text-center"
+                type="number"
+                min={0}
+                step="0.001"
+                placeholder="—"
+                value={item.netWeightKg ?? ""}
+                onChange={e => onChange(idx, {
+                  ...item,
+                  netWeightKg: e.target.value === "" ? null : Number(e.target.value),
+                })}
+              />
+            </div>
+          )}
         </div>
 
         {/* Row B: Pricing */}
@@ -615,9 +639,9 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
             <div className="space-y-1.5">
               <label htmlFor={`purchase-cost-${idx}`} className="text-xs font-medium text-muted-foreground">Purchase Cost (₹/{item.unit || "pcs"})</label>
               <Input id={`purchase-cost-${idx}`} data-testid={`input-item-purchase-cost-${idx}`} className="h-9 text-sm"
-                type="number" min={0} step="0.01" placeholder="0" value={item.purchaseCost ?? 0}
+                type="number" min={0} step="0.01" placeholder="0" value={item.purchaseCost ?? ""}
                 onChange={e => {
-                  const purchaseCost = e.target.value === "" ? 0 : Number(e.target.value);
+                  const purchaseCost = e.target.value === "" ? null : Number(e.target.value);
                   const keepLegacyBasis = item.supplierCostBasis === "unitPrice" &&
                     purchaseCost === Number(item.purchaseCost);
                   onChange(idx, {
@@ -656,10 +680,10 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
               <Input id={`purchase-cost-${idx}`} data-testid={`input-item-purchase-cost-${idx}`} className="h-9 text-sm"
                 type="number" min={0} step="0.01" placeholder="0"
                 value={item.supplierCostBasis === "purchaseCost"
-                  ? item.purchaseCostReference ?? 0
-                  : item.purchaseCost ?? 0}
+                  ? item.purchaseCostReference ?? ""
+                  : item.purchaseCost ?? ""}
                 onChange={e => {
-                  const purchaseCost = e.target.value === "" ? 0 : Number(e.target.value);
+                  const purchaseCost = e.target.value === "" ? null : Number(e.target.value);
                   onChange(idx, item.supplierCostBasis === "purchaseCost"
                     ? { ...item, purchaseCostReference: purchaseCost }
                     : { ...item, purchaseCost });
@@ -669,9 +693,9 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
               <label htmlFor={`unit-cost-${idx}`} className="text-xs font-medium text-muted-foreground">Unit Cost (₹)</label>
               <Input id={`unit-cost-${idx}`} data-testid={`input-item-unit-cost-${idx}`} className="h-9 text-sm"
                 type="number" min={0} step="0.01" placeholder="0"
-                value={item.supplierCostBasis === "purchaseCost" ? item.purchaseCost ?? 0 : item.unitPrice ?? 0}
+                value={item.supplierCostBasis === "purchaseCost" ? item.purchaseCost ?? "" : item.unitPrice ?? ""}
                 onChange={e => {
-                  const unitPrice = e.target.value === "" ? 0 : Number(e.target.value);
+                  const unitPrice = e.target.value === "" ? null : Number(e.target.value);
                   onChange(idx, item.supplierCostBasis === "purchaseCost"
                     ? { ...item, purchaseCost: unitPrice }
                     : { ...item, unitPrice });
@@ -758,6 +782,8 @@ const VENDOR_PAYMENT_METHODS = [...PAYMENT_METHODS, "Cheque", "NEFT/RTGS"];
 function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormProps) {
   const { toast } = useToast();
   const [receivedDate, setReceivedDate] = useState(purchase?.receivedDate ?? "");
+  const [documentNumber, setDocumentNumber] = useState((purchase as any)?.documentNumber ?? "");
+  const [documentDate, setDocumentDate] = useState((purchase as any)?.documentDate ?? "");
   const [notes, setNotes] = useState(purchase?.notes ?? "");
   const [paymentStatus, setPaymentStatus] = useState<"paid" | "partially_paid" | "unpaid">(
     (purchase as any)?.paymentStatus ?? "unpaid"
@@ -808,6 +834,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentExtractionState, setDocumentExtractionState] = useState<"idle" | "extracting" | "success" | "error">("idle");
   const [documentExtractionMessage, setDocumentExtractionMessage] = useState("");
+  const [documentUsage, setDocumentUsage] = useState<VendorPurchaseExtractionUsage | null>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
   const documentExtractionInFlightRef = useRef(false);
 
@@ -890,6 +917,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
   const handleDocumentUpload = async (file: File | undefined) => {
     if (!file || !documentItemType || documentExtractionInFlightRef.current) return;
     setDocumentFile(file);
+    setDocumentUsage(null);
     setDocumentExtractionState("idle");
     setDocumentExtractionMessage("");
 
@@ -929,7 +957,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || "Document extraction failed.");
 
-      const extracted = body as VendorPurchaseExtraction;
+      const extracted = body as VendorPurchaseExtractionResponse;
+      setDocumentUsage(extracted.usage ?? null);
       if (!extracted.items.length) {
         setDocumentExtractionState("success");
         setDocumentExtractionMessage("No rows for the selected type were identified. Fill the item fields manually.");
@@ -952,10 +981,11 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             name: matchedPPF?.name || name,
             rollName: line.rollName || "",
             hsnCode: line.hsnCode || "",
-            quantity: line.quantity ?? 0,
+            quantity: line.quantity,
+            netWeightKg: line.netWeightKg,
             unit: "sqft",
-            unitPrice: line.unitCost ?? 0,
-            purchaseCost: line.purchaseCostReference ?? 0,
+            unitPrice: line.unitCost,
+            purchaseCost: line.purchaseCostReference,
             supplierCostBasis: "unitPrice",
             sellCost,
             sellingPrice: sellCost,
@@ -980,9 +1010,9 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
           categoryName,
           name: matchedAccessory?.name || name,
           hsnCode: line.hsnCode || "",
-          quantity: line.quantity ?? 0,
-          unit: line.unit || "pcs",
-          purchaseCost: line.purchaseUnitCost ?? 0,
+          quantity: line.quantity,
+            unit: line.unit || "pcs",
+          purchaseCost: line.purchaseUnitCost,
           supplierCostBasis: "purchaseCost",
           sellCost,
           sellingPrice: sellCost,
@@ -995,6 +1025,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       setExpandedItemIdx(0);
       setItemRowMountId((current) => current + 1);
       if (extracted.receivedDate) setReceivedDate(extracted.receivedDate);
+      setDocumentNumber(extracted.documentNumber || "");
+      setDocumentDate(extracted.documentDate || "");
       if (extracted.gstType) {
         setGstType(extracted.gstType);
         setGstPercent(
@@ -1003,14 +1035,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             : String(extracted.gstRate),
         );
       }
-      if (!notes.trim()) {
-        const noteParts = [
-          extracted.documentNumber ? `Document No: ${extracted.documentNumber}` : "",
-          extracted.documentDate ? `Document Date: ${extracted.documentDate}` : "",
-        ].filter(Boolean);
-        if (noteParts.length) setNotes(noteParts.join(" · "));
-      }
-
       setDocumentExtractionState("success");
       setDocumentExtractionMessage(
         `Found ${extractedItems.length} ${extractedItems.length === 1 ? "item" : "items"}. Review the prefilled fields before recording.`,
@@ -1102,6 +1126,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       status: "received",
       purchaseDate: new Date().toISOString().split("T")[0],
       receivedDate,
+      documentNumber,
+      documentDate,
       notes,
       totalAmount: total,
       gstEnabled,
@@ -1181,10 +1207,30 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
           </div>
 
           {documentFile && (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-background px-2 py-1 text-[11px] text-muted-foreground">
-              <FileText className="h-3 w-3 flex-shrink-0" />
-              <span className="truncate">{documentFile.name}</span>
-            </span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-background px-2 py-1.5 text-[11px] text-muted-foreground">
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <FileText className="h-3 w-3 flex-shrink-0" />
+                <span className="truncate">{documentFile.name}</span>
+              </span>
+              {documentUsage && (
+                <span data-testid="text-document-token-usage" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {documentUsage.inputTokens !== null &&
+                    documentUsage.outputTokens !== null &&
+                    documentUsage.totalTokens !== null ? (
+                      <span>
+                        Tokens: {documentUsage.inputTokens.toLocaleString("en-IN")} input + {documentUsage.outputTokens.toLocaleString("en-IN")} output = {documentUsage.totalTokens.toLocaleString("en-IN")} total
+                      </span>
+                    ) : (
+                      <span>Token usage unavailable</span>
+                    )}
+                  <span>
+                    API Cost: {documentUsage.estimatedCostInr === null
+                      ? "unavailable"
+                      : `₹${documentUsage.estimatedCostInr.toFixed(2)}`}
+                  </span>
+                </span>
+              )}
+            </div>
           )}
 
           {documentExtractionMessage && (
@@ -1387,8 +1433,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
         </div>
       </div>
 
-      {/* Received date + Notes */}
-      <div className="grid grid-cols-2 gap-4 pt-1 border-t border-border/40">
+      {/* Document details, received date and notes */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 pt-1 border-t border-border/40">
         <div className="space-y-1">
           <Label>Received Date</Label>
           <Input
@@ -1396,6 +1442,24 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             type="date"
             value={receivedDate}
             onChange={e => setReceivedDate(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label>Document No.</Label>
+          <Input
+            data-testid="input-purchase-document-number"
+            value={documentNumber}
+            onChange={e => setDocumentNumber(e.target.value)}
+            placeholder="Invoice or packing list number"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label>Document Date</Label>
+          <Input
+            data-testid="input-purchase-document-date"
+            value={documentDate}
+            onChange={e => setDocumentDate(e.target.value)}
+            placeholder="As printed on document"
           />
         </div>
         <div className="space-y-1">
@@ -1956,7 +2020,7 @@ function VendorDetailView({ vendor, purchases, onBack, onEdit, onDelete, onAddPu
 
             <div className="space-y-5 pt-1">
               {/* Meta: Vendor + Received Date + Purchase Cost */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 divide-x divide-y divide-border/40 border border-border/50 rounded-xl overflow-hidden">
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-x divide-y divide-border/40 border border-border/50 rounded-xl overflow-hidden">
                 <div className="px-4 py-3">
                   <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Vendor</p>
                   <p className="text-sm font-semibold text-foreground">{vendor.name}</p>
@@ -1964,6 +2028,14 @@ function VendorDetailView({ vendor, purchases, onBack, onEdit, onDelete, onAddPu
                 <div className="px-4 py-3">
                   <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Received Date</p>
                   <p className="text-sm font-semibold text-foreground">{viewingPurchase.receivedDate ? formatDate(viewingPurchase.receivedDate) : "—"}</p>
+                </div>
+                <div className="px-4 py-3">
+                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Document No.</p>
+                  <p className="text-sm font-semibold text-foreground">{(viewingPurchase as any).documentNumber || "—"}</p>
+                </div>
+                <div className="px-4 py-3">
+                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Document Date</p>
+                  <p className="text-sm font-semibold text-foreground">{(viewingPurchase as any).documentDate || "—"}</p>
                 </div>
                 <div className="px-4 py-3">
                   <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Total Purchase Cost</p>
@@ -2001,6 +2073,7 @@ function VendorDetailView({ vendor, purchases, onBack, onEdit, onDelete, onAddPu
                                 <th className="text-left px-3 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Roll / Batch</th>
                                 <th className="text-left px-3 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">HSN</th>
                                 <th className="text-right px-3 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Qty</th>
+                                <th className="text-right px-3 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Net Wt (kg)</th>
                                 <th className="text-right px-3 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Purchase Cost</th>
                                 <th className="text-right px-3 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Sell Cost / sqft</th>
                                 <th className="text-right px-3 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Total Purchase Cost</th>
@@ -2026,6 +2099,9 @@ function VendorDetailView({ vendor, purchases, onBack, onEdit, onDelete, onAddPu
                                     </td>
                                     <td className="px-3 py-3 text-right text-sm text-foreground whitespace-nowrap">
                                       {qty} {item.unit}
+                                    </td>
+                                    <td className="px-3 py-3 text-right text-sm text-foreground whitespace-nowrap">
+                                      {item.netWeightKg == null ? "—" : `${item.netWeightKg} kg`}
                                     </td>
                                     <td className="px-3 py-3 text-right text-sm text-foreground whitespace-nowrap">
                                       {formatCurrency(purchaseCost)}

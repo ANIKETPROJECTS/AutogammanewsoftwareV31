@@ -848,6 +848,7 @@ const vendorPurchaseMongoSchema = new mongoose.Schema({
     itemType: { type: String, default: "PPF" },
     categoryName: { type: String, default: "" },
     rollName: { type: String, default: "" },
+    netWeightKg: { type: Number, min: 0 },
     ppfPricing: { type: mongoose.Schema.Types.Mixed, default: [] },
   }],
   totalAmount: { type: Number, default: 0 },
@@ -861,6 +862,8 @@ const vendorPurchaseMongoSchema = new mongoose.Schema({
   grandTotal: { type: Number, default: 0 },
   purchaseDate: { type: String, required: true },
   receivedDate: { type: String, default: "" },
+  documentNumber: { type: String, default: "" },
+  documentDate: { type: String, default: "" },
   status: { type: String, enum: ["ordered", "received", "partial"], default: "ordered" },
   paymentStatus: { type: String, enum: ["paid", "partially_paid", "unpaid"], default: "unpaid" },
   payments: [{

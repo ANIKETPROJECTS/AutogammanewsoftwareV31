@@ -1,11 +1,20 @@
 import {
   vendorPurchaseExtractionSchemas,
   type PpfPurchaseExtraction,
+  type VendorPurchaseExtractionResponse,
+  type VendorPurchaseExtractionUsage,
   type VendorPurchaseExtraction,
 } from "@shared/vendor-purchase-extraction";
 
 const OPENAI_MODEL = "gpt-6.1-sol";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
+const OPENAI_PRICING_USD_PER_MILLION = {
+  input: 2,
+  cachedInput: 0.1,
+  output: 10,
+} as const;
+// OpenAI pricing is USD-denominated. Use RBI's USD/INR reference rate (₹92.554 per USD, 2026-12-11) for an estimate.
+const USD_TO_INR = 92.554;
 
 const nullableText = { type: ["string", "null"] };
 const nullableNumber = { type: ["number", "null"] };
@@ -18,6 +27,7 @@ function getExtractionJsonSchema(itemType: "PPF" | "Accessory") {
         rc: { type: ["integer", "null"], minimum: 1, maximum: 100 },
         h: nullableText,
         q: nullableNumber,
+        w: nullableNumber,
         c: nullableNumber,
         ref: nullableNumber,
       }
@@ -65,7 +75,7 @@ function getExtractionJsonSchema(itemType: "PPF" | "Accessory") {
 
 function getInstructions(itemType: "PPF" | "Accessory") {
   const itemRules = itemType === "PPF"
-    ? `Items (PPF form): n=printed brand/product; rl=printed roll/batch ID; rc=roll count (1 for a packing-list row with its own roll number); h=HSN; q=Stock (sqft): prefer QTY SQ.FTS, ignore PRODUCT WISE SUMMARY, convert sqm×10.7639; counts are not area; c=aggregate supplier cost from Taxable Value/Total Value, else clear Rate×Qty (never a per-sqm rate alone); ref=separately printed reference Purchase Cost. With rc>1, return aggregate q/c; server splits per roll. c fills Unit Cost and affects totals; ref fills Purchase Cost and is reference-only. Never interchange them.`
+    ? `Items (PPF form): n=printed brand/product; rl=printed roll/batch ID; rc=roll count (1 for a packing-list row with its own roll number); h=HSN; q=Stock (sqft): prefer QTY SQ.FTS, ignore PRODUCT WISE SUMMARY, convert sqm×10.7639; counts are not area; w=Net Wt (kg) printed for this detail row, not price or stock; c=aggregate supplier cost from Taxable Value/Total Value, else clear Rate×Qty (never a per-sqm rate alone); ref=separately printed reference Purchase Cost. With rc>1, return aggregate q/w/c; server splits per roll. c fills Unit Cost and affects totals; ref fills Purchase Cost and is reference-only. Never interchange them.`
     : `Items (Accessory form): n=Item & Description; cat=category only if explicit; h=HSN/SAC; q=Qty; u=unit (NO/NOS/PCS→pcs; allowed: sqft, pcs, roll, ltr, kg, set, box); c=Purchase Cost per selected unit from Rate, else clear Amount÷Qty. Amount is line total. Never extract Sell Cost; preserve the app's Master price.`;
 
   return `Read this supplier invoice/packing list once for the ${itemType} purchase form; type is fixed. Map table columns, read every page, include detail rows only, and use null rather than guess.
@@ -89,6 +99,7 @@ function normalizeCompactOutput(output: unknown, itemType: "PPF" | "Accessory"):
               rollCount: item.rc,
               hsnCode: item.h,
               quantity: item.q,
+              netWeightKg: item.w,
               unitCost: item.c,
               purchaseCostReference: item.ref,
             }
@@ -132,6 +143,35 @@ function getResponseText(response: any): string | null {
     ?.flatMap((item: any) => item?.content || [])
     ?.find((item: any) => item?.type === "output_text")?.text;
   return typeof text === "string" ? text : null;
+}
+
+function getUsageSummary(rawUsage: unknown): VendorPurchaseExtractionUsage {
+  const usage = rawUsage && typeof rawUsage === "object"
+    ? rawUsage as Record<string, any>
+    : {};
+  const tokenCount = (value: unknown): number | null =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const inputTokens = tokenCount(usage.input_tokens);
+  const outputTokens = tokenCount(usage.output_tokens);
+  const totalTokens = tokenCount(usage.total_tokens) ??
+    (inputTokens !== null && outputTokens !== null ? inputTokens + outputTokens : null);
+  const cachedInputTokens = Math.min(
+    inputTokens ?? 0,
+    tokenCount(usage.input_tokens_details?.cached_tokens) ?? 0,
+  );
+
+  if (inputTokens === null || outputTokens === null) {
+    return { inputTokens, outputTokens, totalTokens, estimatedCostInr: null };
+  }
+
+  const uncachedInputTokens = inputTokens - cachedInputTokens;
+  const costUsd = (
+    uncachedInputTokens * OPENAI_PRICING_USD_PER_MILLION.input +
+    cachedInputTokens * OPENAI_PRICING_USD_PER_MILLION.cachedInput +
+    outputTokens * OPENAI_PRICING_USD_PER_MILLION.output
+  ) / 1_000_000;
+  const estimatedCostInr = Math.round((costUsd * USD_TO_INR + Number.EPSILON) * 100) / 100;
+  return { inputTokens, outputTokens, totalTokens, estimatedCostInr };
 }
 
 function divideAmount(value: number | null, divisor: number, decimals: number): number | null {
@@ -201,7 +241,12 @@ function splitPpfInvoiceRows(extraction: PpfPurchaseExtraction): PpfPurchaseExtr
         rollCount: 1,
         ...(item.rollName
           ? {}
-          : { quantity: null, unitCost: null, purchaseCostReference: null }),
+          : {
+              quantity: null,
+              netWeightKg: null,
+              unitCost: null,
+              purchaseCostReference: null,
+            }),
       }];
     }
     const rollCount = item.rollCount;
@@ -211,6 +256,7 @@ function splitPpfInvoiceRows(extraction: PpfPurchaseExtraction): PpfPurchaseExtr
       rollName: null,
       rollCount: 1,
       quantity: divideAmount(item.quantity, rollCount, 3),
+      netWeightKg: divideAmount(item.netWeightKg, rollCount, 3),
       unitCost: divideAmount(item.unitCost, rollCount, 2),
       purchaseCostReference: divideAmount(item.purchaseCostReference, rollCount, 2),
     }));
@@ -229,7 +275,7 @@ export async function extractVendorPurchaseDocument(
   mimeType: "application/pdf" | "image/jpeg" | "image/png",
   filename: string,
   itemType: "PPF" | "Accessory",
-): Promise<VendorPurchaseExtraction> {
+): Promise<VendorPurchaseExtractionResponse> {
   const apiKey = String(process.env.OPENAI_API_KEY || "").trim();
   if (!apiKey) {
     throw new PurchaseDocumentExtractionError(
@@ -295,6 +341,7 @@ export async function extractVendorPurchaseDocument(
   }
 
   const body = await response.json().catch(() => null);
+  const usage = getUsageSummary(body?.usage);
   const outputText = getResponseText(body);
   if (!outputText) {
     throw new PurchaseDocumentExtractionError("OpenAI returned no extracted data. Try another file.", 502);
@@ -313,11 +360,14 @@ export async function extractVendorPurchaseDocument(
     if (!parsed.success) {
       throw new PurchaseDocumentExtractionError("OpenAI returned data that did not match the purchase form.", 502);
     }
-    return splitPpfInvoiceRows(reconcileGstType(parsed.data) as PpfPurchaseExtraction);
+    return {
+      ...splitPpfInvoiceRows(reconcileGstType(parsed.data) as PpfPurchaseExtraction),
+      usage,
+    };
   }
   const parsed = vendorPurchaseExtractionSchemas.Accessory.safeParse(output);
   if (!parsed.success) {
     throw new PurchaseDocumentExtractionError("OpenAI returned data that did not match the purchase form.", 502);
   }
-  return reconcileGstType(parsed.data);
+  return { ...reconcileGstType(parsed.data), usage };
 }
