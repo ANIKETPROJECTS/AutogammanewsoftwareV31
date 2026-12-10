@@ -809,6 +809,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
   const [documentExtractionState, setDocumentExtractionState] = useState<"idle" | "extracting" | "success" | "error">("idle");
   const [documentExtractionMessage, setDocumentExtractionMessage] = useState("");
   const documentInputRef = useRef<HTMLInputElement>(null);
+  const documentExtractionInFlightRef = useRef(false);
 
   const { data: ppfMasters = [] } = useQuery<PPFMaster[]>({ queryKey: ["/api/masters/ppf"] });
   const { data: categories = [] } = useQuery<AccessoryCategory[]>({ queryKey: ["/api/masters/accessory-categories"] });
@@ -887,8 +888,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
   });
 
   const handleDocumentUpload = async (file: File | undefined) => {
-    if (!file) return;
-    if (!documentItemType) return;
+    if (!file || !documentItemType || documentExtractionInFlightRef.current) return;
     setDocumentFile(file);
     setDocumentExtractionState("idle");
     setDocumentExtractionMessage("");
@@ -910,8 +910,9 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       return;
     }
 
+    documentExtractionInFlightRef.current = true;
     setDocumentExtractionState("extracting");
-    setDocumentExtractionMessage("Sending the file to OpenAI for extraction. The file is not saved with the purchase.");
+    setDocumentExtractionMessage("Sending one request to OpenAI. The file is not saved with the purchase.");
     try {
       const response = await fetch(
         `/api/vendor-purchases/extract?itemType=${encodeURIComponent(documentItemType)}`,
@@ -931,18 +932,18 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       const extracted = body as VendorPurchaseExtraction;
       if (!extracted.items.length) {
         setDocumentExtractionState("success");
-        setDocumentExtractionMessage("No matching item rows were identified. Fill the item fields manually.");
+        setDocumentExtractionMessage("No rows for the selected type were identified. Fill the item fields manually.");
         toast({
           title: "No item rows found",
-          description: "The file was read, but no matching purchase items were identified. You can fill them manually.",
+          description: "The file was read once, but no rows for the selected type were identified. You can fill them manually.",
         });
         return;
       }
 
       const normalize = (value: unknown) => String(value || "").trim().toLocaleLowerCase();
-      const extractedItems = extracted.items.map((line) => {
-        const name = line.name || "";
-        if (documentItemType === "PPF") {
+      const extractedItems = extracted.itemType === "PPF"
+        ? extracted.items.map((line) => {
+          const name = line.name || "";
           const matchedPPF = ppfMasters.find((master) => normalize(master.name) === normalize(name));
           const sellCost = Number(matchedPPF?.sellCost) || 0;
           return {
@@ -953,26 +954,27 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             hsnCode: line.hsnCode || "",
             quantity: line.quantity ?? 0,
             unit: "sqft",
-            unitPrice: line.cost ?? 0,
+            unitPrice: line.unitCost ?? 0,
             purchaseCost: line.purchaseCostReference ?? 0,
             supplierCostBasis: "unitPrice",
             sellCost,
             sellingPrice: sellCost,
             __documentNewItem: Boolean(name && !matchedPPF),
           };
-        }
-
-        const requestedCategory = line.categoryName || "";
-        const matchedCategory = categories.find(
-          (category) => normalize(category.name) === normalize(requestedCategory),
-        );
-        const matchedAccessory = accessories.find((accessory) =>
-          normalize(accessory.name) === normalize(name) &&
-          (!requestedCategory || normalize(accessory.category) === normalize(requestedCategory)),
-        );
-        const categoryName = matchedAccessory?.category || matchedCategory?.name || requestedCategory;
-        const sellCost = Number(matchedAccessory?.price) || 0;
-        return {
+        })
+        : extracted.items.map((line) => {
+          const name = line.name || "";
+          const requestedCategory = line.categoryName || "";
+          const matchedCategory = categories.find(
+            (category) => normalize(category.name) === normalize(requestedCategory),
+          );
+          const matchedAccessory = accessories.find((accessory) =>
+            normalize(accessory.name) === normalize(name) &&
+            (!requestedCategory || normalize(accessory.category) === normalize(requestedCategory)),
+          );
+          const categoryName = matchedAccessory?.category || matchedCategory?.name || requestedCategory;
+          const sellCost = Number(matchedAccessory?.price) || 0;
+          return {
           ...emptyItem(),
           itemType: "Accessory",
           categoryName,
@@ -980,14 +982,14 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
           hsnCode: line.hsnCode || "",
           quantity: line.quantity ?? 0,
           unit: line.unit || "pcs",
-          purchaseCost: line.cost ?? 0,
+          purchaseCost: line.purchaseUnitCost ?? 0,
           supplierCostBasis: "purchaseCost",
           sellCost,
           sellingPrice: sellCost,
           __documentNewCategory: Boolean(categoryName && !matchedCategory && !matchedAccessory),
           __documentNewItem: Boolean(name && !matchedAccessory),
-        };
-      });
+          };
+        });
 
       setItems(extractedItems);
       setExpandedItemIdx(0);
@@ -1019,6 +1021,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       setDocumentExtractionState("error");
       setDocumentExtractionMessage(message);
       toast({ title: "Could not extract document", description: message, variant: "destructive" });
+    } finally {
+      documentExtractionInFlightRef.current = false;
     }
   };
 
@@ -1145,7 +1149,7 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-foreground">Add invoice or packing list</h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                Upload one PDF, JPG, JPEG, or PNG. ChatGPT reads it to prefill this form; the file is not saved with the purchase.
+                One upload makes one OpenAI request. It reads a PDF, JPG, JPEG, or PNG to prefill this form; the file is not saved with the purchase.
               </p>
             </div>
             <input

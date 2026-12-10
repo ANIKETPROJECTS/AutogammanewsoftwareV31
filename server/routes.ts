@@ -2656,16 +2656,6 @@ app.use((req, res, next) => {
           filename,
           itemType,
         );
-        const expectedDocumentType = itemType === "PPF" ? "ppf" : "accessory";
-        if (
-          extraction.documentType !== "unknown" &&
-          extraction.documentType !== expectedDocumentType
-        ) {
-          const documentLabel = extraction.documentType === "ppf" ? "a PPF" : "an Accessory";
-          return res.status(422).json({
-            message: `This looks like ${documentLabel} document. Change the selected purchase type and upload it again.`,
-          });
-        }
         return res.json(extraction);
       } catch (error: any) {
         if (error instanceof PurchaseDocumentExtractionError) {
