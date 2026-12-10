@@ -89,10 +89,11 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.match(lastRequest.input[0].content[0].text, /roll\/batch ID/);
     assert.match(lastRequest.input[0].content[0].text, /QTY SQ\.FTS/);
     assert.match(lastRequest.input[0].content[0].text, /PRODUCT WISE SUMMARY/);
-    assert.match(lastRequest.input[0].content[0].text, /Net Wt \(kg\)/);
-    assert.match(lastRequest.input[0].content[0].text, /form adds tax/);
-    assert.match(lastRequest.input[0].content[0].text, /c fills Unit Cost and affects totals/);
-    assert.match(lastRequest.input[0].content[0].text, /ref fills Purchase Cost and is reference-only/);
+    assert.match(lastRequest.input[0].content[0].text, /Net Wt \(KG\)/);
+    assert.match(lastRequest.input[0].content[0].text, /external if item subtotal/);
+    assert.match(lastRequest.input[0].content[0].text, /c→Unit Cost/);
+    assert.match(lastRequest.input[0].content[0].text, /reference-only Purchase Cost/);
+    assert.ok(lastRequest.input[0].content[0].text.length < 1200);
     assert.deepEqual(
       Object.keys(lastRequest.text.format.schema.properties.i.items.properties),
       ["n", "rl", "rc", "h", "q", "w", "c", "ref"],
@@ -130,9 +131,9 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.equal("c" in accessoryResult.items[0], false);
     assert.equal(lastRequest.input[0].content[1].type, "input_file");
     assert.match(lastRequest.input[0].content[0].text, /HSN\/SAC/);
-    assert.match(lastRequest.input[0].content[0].text, /Purchase Cost per selected unit from Rate/);
-    assert.match(lastRequest.input[0].content[0].text, /form adds tax/);
-    assert.match(lastRequest.input[0].content[0].text, /tax columns alone do not mean external/);
+    assert.match(lastRequest.input[0].content[0].text, /Purchase Cost per unit from Rate/);
+    assert.match(lastRequest.input[0].content[0].text, /none only if explicitly GST-free/);
+    assert.ok(lastRequest.input[0].content[0].text.length < 1200);
     assert.deepEqual(
       Object.keys(lastRequest.text.format.schema.properties.i.items.properties),
       ["n", "cat", "h", "q", "u", "c"],

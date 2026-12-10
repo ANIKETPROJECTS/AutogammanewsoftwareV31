@@ -75,14 +75,14 @@ function getExtractionJsonSchema(itemType: "PPF" | "Accessory") {
 
 function getInstructions(itemType: "PPF" | "Accessory") {
   const itemRules = itemType === "PPF"
-    ? `Items (PPF form): n=printed brand/product; rl=printed roll/batch ID; rc=roll count (1 for a packing-list row with its own roll number); h=HSN; q=Stock (sqft): prefer QTY SQ.FTS, ignore PRODUCT WISE SUMMARY, convert sqm×10.7639; counts are not area; w=Net Wt (kg) printed for this detail row, not price or stock; c=aggregate supplier cost from Taxable Value/Total Value, else clear Rate×Qty (never a per-sqm rate alone); ref=separately printed reference Purchase Cost. With rc>1, return aggregate q/w/c; server splits per roll. c fills Unit Cost and affects totals; ref fills Purchase Cost and is reference-only. Never interchange them.`
-    : `Items (Accessory form): n=Item & Description; cat=category only if explicit; h=HSN/SAC; q=Qty; u=unit (NO/NOS/PCS→pcs; allowed: sqft, pcs, roll, ltr, kg, set, box); c=Purchase Cost per selected unit from Rate, else clear Amount÷Qty. Amount is line total. Never extract Sell Cost; preserve the app's Master price.`;
+    ? `PPF item keys: n=printed brand/product; rl=printed roll/batch ID; rc=roll count (1 when row identifies one roll); h=HSN; q=stock sqft (prefer QTY SQ.FTS, ignore PRODUCT WISE SUMMARY, convert sqm×10.7639); w=printed Net Wt (KG) for this detail row; c=aggregate supplier cost from Taxable/Total Value or clear Rate×Qty (never rate alone); ref=reference Purchase Cost. If rc>1, send aggregate q/w/c; server splits per roll. c→Unit Cost; ref→reference-only Purchase Cost.`
+    : `Accessory item keys: n=Item & Description; cat=explicit category or null; h=HSN/SAC; q=Qty; u=unit (NO/NOS/PCS→pcs; allowed sqft/pcs/roll/ltr/kg/set/box); c=Purchase Cost per unit from Rate, else clear Amount÷Qty. Amount is line total. Never use Sell Cost; preserve Master price.`;
 
-  return `Read this supplier invoice/packing list once for the ${itemType} purchase form; type is fixed. Map table columns, read every page, include detail rows only, and use null rather than guess.
-Output compact JSON keys (the server maps them to the form's full field names): rd=received date (only explicit delivery date, YYYY-MM-DD); no=document number; dd=document date as printed; g=GST mode; r=total GST rate; tb=printed taxable base; tx=printed total tax (CGST+SGST or IGST, evidence only); tt=printed grand total; i=item rows.
-GST form: none=no GST; external=entered item subtotal is pre-GST and form adds tax; internal=entered subtotal already includes tax and form keeps the bill total unchanged. If printed totals are clear, compare item subtotal (Accessory Σ(q×c); PPF Σc) with tt and tb. If Σ+tax≈tt and Σ≈tt, choose internal; if Σ+tax≈tt and Σ≈tb, choose external. Allow ₹2 rounding; tax columns alone do not mean external. Set g=null if incomplete, ambiguous, or inconsistent; derive r from tx÷tb only if printed rates are unclear. Use none only when clearly GST-free.
+  return `Extract ${itemType} only from all pages. Selected type is fixed. Map by table headings; include detail rows only; omit totals/summaries; use null if unclear, never guess.
+Return compact JSON only: rd=explicit received date (YYYY-MM-DD); no=document number; dd=printed document date; g=GST mode; r=total GST rate; tb=taxable base; tx=total tax; tt=grand total; i=items. The server maps keys to form fields.
+GST: external if item subtotal≈tb and tb+tx≈tt; internal if subtotal≈tt and tb+tx≈tt; none only if explicitly GST-free. Compare within ₹2; otherwise g=null. Item subtotal=Accessory Σ(q×c), PPF Σc. r=printed total rate, else tx÷tb when clear.
 ${itemRules}
-Return JSON only. Never infer payment status, method, or records.`;
+Never infer payment status, method, or records.`;
 }
 
 function normalizeCompactOutput(output: unknown, itemType: "PPF" | "Accessory"): unknown {
