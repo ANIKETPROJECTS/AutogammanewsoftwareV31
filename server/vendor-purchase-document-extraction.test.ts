@@ -30,8 +30,6 @@ test("sends exactly one focused structured request for each uploaded file", asyn
   try {
     nextOutput = {
       rd: null,
-      no: null,
-      dd: null,
       g: null,
       r: null,
       tb: null,
@@ -93,7 +91,12 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.match(lastRequest.input[0].content[0].text, /external if item subtotal/);
     assert.match(lastRequest.input[0].content[0].text, /c→Unit Cost/);
     assert.match(lastRequest.input[0].content[0].text, /reference-only Purchase Cost/);
+    assert.match(lastRequest.input[0].content[0].text, /null if no price/);
     assert.ok(lastRequest.input[0].content[0].text.length < 1200);
+    assert.deepEqual(
+      Object.keys(lastRequest.text.format.schema.properties),
+      ["rd", "g", "r", "tb", "tx", "tt", "i"],
+    );
     assert.deepEqual(
       Object.keys(lastRequest.text.format.schema.properties.i.items.properties),
       ["n", "rl", "rc", "h", "q", "w", "c", "ref"],
@@ -102,8 +105,6 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     requestCount = 0;
     nextOutput = {
       rd: null,
-      no: null,
-      dd: null,
       g: null,
       r: null,
       tb: null,
@@ -133,6 +134,7 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.match(lastRequest.input[0].content[0].text, /HSN\/SAC/);
     assert.match(lastRequest.input[0].content[0].text, /Purchase Cost per unit from Rate/);
     assert.match(lastRequest.input[0].content[0].text, /none only if explicitly GST-free/);
+    assert.match(lastRequest.input[0].content[0].text, /null if no price/);
     assert.ok(lastRequest.input[0].content[0].text.length < 1200);
     assert.deepEqual(
       Object.keys(lastRequest.text.format.schema.properties.i.items.properties),
@@ -156,8 +158,6 @@ test("uses purchase-form totals to reconcile document GST treatment", async () =
     const isExternal = requestCount === 2;
     const output = {
       rd: null,
-      no: null,
-      dd: null,
       g: isInternal ? "external" : isExternal ? "internal" : "external",
       r: isInternal ? null : isExternal ? 18 : 1,
       tb: isInternal ? 54952.36 : isExternal ? 2542.37 : 100,

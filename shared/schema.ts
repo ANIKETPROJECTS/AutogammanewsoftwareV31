@@ -707,8 +707,6 @@ export const vendorPurchaseSchema = z.object({
   sellingTotal: z.coerce.number().default(0),
   purchaseDate: z.string().default(() => new Date().toISOString().split("T")[0]),
   receivedDate: z.string().optional().default(""),
-  documentNumber: z.string().optional().default(""),
-  documentDate: z.string().optional().default(""),
   status: z.enum(["ordered", "received", "partial"]).default("ordered"),
   paymentStatus: z.enum(["paid", "partially_paid", "unpaid"]).default("unpaid"),
   payments: z.array(paymentRecordSchema).default([]),

@@ -9,8 +9,6 @@ test("accepts nullable extraction fields so uncertain values stay blank", () => 
   const parsed = ppfPurchaseExtractionSchema.parse({
     itemType: "PPF",
     receivedDate: null,
-    documentNumber: null,
-    documentDate: null,
     gstType: null,
     gstRate: null,
     documentTaxableBase: null,
@@ -38,8 +36,6 @@ test("rejects unsupported units and malformed received dates", () => {
   const base = {
     itemType: "Accessory",
     receivedDate: "not-a-date",
-    documentNumber: null,
-    documentDate: null,
     gstType: null,
     gstRate: null,
     documentTaxableBase: null,

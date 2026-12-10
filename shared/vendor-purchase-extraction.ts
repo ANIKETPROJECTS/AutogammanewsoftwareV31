@@ -10,8 +10,6 @@ const receivedDateSchema = z.string()
 
 const commonFields = {
   receivedDate: receivedDateSchema,
-  documentNumber: z.string().trim().nullable(),
-  documentDate: z.string().trim().nullable(),
   gstType: z.enum(["none", "external", "internal"]).nullable(),
   gstRate: z.number().finite().nonnegative().nullable(),
   documentTaxableBase: z.number().finite().nonnegative().nullable(),

@@ -639,7 +639,7 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
             <div className="space-y-1.5">
               <label htmlFor={`purchase-cost-${idx}`} className="text-xs font-medium text-muted-foreground">Purchase Cost (₹/{item.unit || "pcs"})</label>
               <Input id={`purchase-cost-${idx}`} data-testid={`input-item-purchase-cost-${idx}`} className="h-9 text-sm"
-                type="number" min={0} step="0.01" placeholder="0" value={item.purchaseCost ?? ""}
+                type="number" min={0} step="0.01" placeholder="—" value={item.purchaseCost ?? ""}
                 onChange={e => {
                   const purchaseCost = e.target.value === "" ? null : Number(e.target.value);
                   const keepLegacyBasis = item.supplierCostBasis === "unitPrice" &&
@@ -678,7 +678,7 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
             <div className="space-y-1.5">
               <label htmlFor={`purchase-cost-${idx}`} className="text-xs font-medium text-muted-foreground">Purchase Cost (₹)</label>
               <Input id={`purchase-cost-${idx}`} data-testid={`input-item-purchase-cost-${idx}`} className="h-9 text-sm"
-                type="number" min={0} step="0.01" placeholder="0"
+                type="number" min={0} step="0.01" placeholder="—"
                 value={item.supplierCostBasis === "purchaseCost"
                   ? item.purchaseCostReference ?? ""
                   : item.purchaseCost ?? ""}
@@ -692,7 +692,7 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
             <div className="space-y-1.5">
               <label htmlFor={`unit-cost-${idx}`} className="text-xs font-medium text-muted-foreground">Unit Cost (₹)</label>
               <Input id={`unit-cost-${idx}`} data-testid={`input-item-unit-cost-${idx}`} className="h-9 text-sm"
-                type="number" min={0} step="0.01" placeholder="0"
+                type="number" min={0} step="0.01" placeholder="—"
                 value={item.supplierCostBasis === "purchaseCost" ? item.purchaseCost ?? "" : item.unitPrice ?? ""}
                 onChange={e => {
                   const unitPrice = e.target.value === "" ? null : Number(e.target.value);
@@ -782,8 +782,6 @@ const VENDOR_PAYMENT_METHODS = [...PAYMENT_METHODS, "Cheque", "NEFT/RTGS"];
 function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormProps) {
   const { toast } = useToast();
   const [receivedDate, setReceivedDate] = useState(purchase?.receivedDate ?? "");
-  const [documentNumber, setDocumentNumber] = useState((purchase as any)?.documentNumber ?? "");
-  const [documentDate, setDocumentDate] = useState((purchase as any)?.documentDate ?? "");
   const [notes, setNotes] = useState(purchase?.notes ?? "");
   const [paymentStatus, setPaymentStatus] = useState<"paid" | "partially_paid" | "unpaid">(
     (purchase as any)?.paymentStatus ?? "unpaid"
@@ -970,6 +968,11 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       }
 
       const normalize = (value: unknown) => String(value || "").trim().toLocaleLowerCase();
+      const extractedPrice = (value: number | null | undefined) =>
+        value != null && Number.isFinite(value) && value > 0 ? value : null;
+      const missingSupplierPrice = extracted.itemType === "PPF"
+        ? extracted.items.some((line) => extractedPrice(line.unitCost) === null)
+        : extracted.items.some((line) => extractedPrice(line.purchaseUnitCost) === null);
       const extractedItems = extracted.itemType === "PPF"
         ? extracted.items.map((line) => {
           const name = line.name || "";
@@ -984,8 +987,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             quantity: line.quantity,
             netWeightKg: line.netWeightKg,
             unit: "sqft",
-            unitPrice: line.unitCost,
-            purchaseCost: line.purchaseCostReference,
+            unitPrice: extractedPrice(line.unitCost),
+            purchaseCost: extractedPrice(line.purchaseCostReference),
             supplierCostBasis: "unitPrice",
             sellCost,
             sellingPrice: sellCost,
@@ -1011,8 +1014,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
           name: matchedAccessory?.name || name,
           hsnCode: line.hsnCode || "",
           quantity: line.quantity,
-            unit: line.unit || "pcs",
-          purchaseCost: line.purchaseUnitCost,
+          unit: line.unit || "pcs",
+          purchaseCost: extractedPrice(line.purchaseUnitCost),
           supplierCostBasis: "purchaseCost",
           sellCost,
           sellingPrice: sellCost,
@@ -1025,8 +1028,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       setExpandedItemIdx(0);
       setItemRowMountId((current) => current + 1);
       if (extracted.receivedDate) setReceivedDate(extracted.receivedDate);
-      setDocumentNumber(extracted.documentNumber || "");
-      setDocumentDate(extracted.documentDate || "");
       if (extracted.gstType) {
         setGstType(extracted.gstType);
         setGstPercent(
@@ -1037,7 +1038,11 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       }
       setDocumentExtractionState("success");
       setDocumentExtractionMessage(
-        `Found ${extractedItems.length} ${extractedItems.length === 1 ? "item" : "items"}. Review the prefilled fields before recording.`,
+        `Found ${extractedItems.length} ${extractedItems.length === 1 ? "item" : "items"}. ${
+          missingSupplierPrice
+            ? "Some supplier prices were not clear in this document; cost fields are blank. Check the tax invoice before recording."
+            : "Review the prefilled fields before recording."
+        }`,
       );
       toast({ title: "Purchase fields prefilled", description: "Review every extracted value before recording the purchase." });
     } catch (error: any) {
@@ -1126,8 +1131,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
       status: "received",
       purchaseDate: new Date().toISOString().split("T")[0],
       receivedDate,
-      documentNumber,
-      documentDate,
       notes,
       totalAmount: total,
       gstEnabled,
@@ -1433,8 +1436,8 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
         </div>
       </div>
 
-      {/* Document details, received date and notes */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 pt-1 border-t border-border/40">
+      {/* Received date + Notes */}
+      <div className="grid grid-cols-2 gap-4 pt-1 border-t border-border/40">
         <div className="space-y-1">
           <Label>Received Date</Label>
           <Input
@@ -1442,24 +1445,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
             type="date"
             value={receivedDate}
             onChange={e => setReceivedDate(e.target.value)}
-          />
-        </div>
-        <div className="space-y-1">
-          <Label>Document No.</Label>
-          <Input
-            data-testid="input-purchase-document-number"
-            value={documentNumber}
-            onChange={e => setDocumentNumber(e.target.value)}
-            placeholder="Invoice or packing list number"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label>Document Date</Label>
-          <Input
-            data-testid="input-purchase-document-date"
-            value={documentDate}
-            onChange={e => setDocumentDate(e.target.value)}
-            placeholder="As printed on document"
           />
         </div>
         <div className="space-y-1">
@@ -2020,7 +2005,7 @@ function VendorDetailView({ vendor, purchases, onBack, onEdit, onDelete, onAddPu
 
             <div className="space-y-5 pt-1">
               {/* Meta: Vendor + Received Date + Purchase Cost */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-x divide-y divide-border/40 border border-border/50 rounded-xl overflow-hidden">
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 divide-x divide-y divide-border/40 border border-border/50 rounded-xl overflow-hidden">
                 <div className="px-4 py-3">
                   <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Vendor</p>
                   <p className="text-sm font-semibold text-foreground">{vendor.name}</p>
@@ -2028,14 +2013,6 @@ function VendorDetailView({ vendor, purchases, onBack, onEdit, onDelete, onAddPu
                 <div className="px-4 py-3">
                   <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Received Date</p>
                   <p className="text-sm font-semibold text-foreground">{viewingPurchase.receivedDate ? formatDate(viewingPurchase.receivedDate) : "—"}</p>
-                </div>
-                <div className="px-4 py-3">
-                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Document No.</p>
-                  <p className="text-sm font-semibold text-foreground">{(viewingPurchase as any).documentNumber || "—"}</p>
-                </div>
-                <div className="px-4 py-3">
-                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Document Date</p>
-                  <p className="text-sm font-semibold text-foreground">{(viewingPurchase as any).documentDate || "—"}</p>
                 </div>
                 <div className="px-4 py-3">
                   <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1">Total Purchase Cost</p>

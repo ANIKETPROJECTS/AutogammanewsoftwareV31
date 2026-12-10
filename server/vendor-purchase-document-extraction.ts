@@ -48,12 +48,10 @@ function getExtractionJsonSchema(itemType: "PPF" | "Accessory") {
     type: "object",
     additionalProperties: false,
     required: [
-      "rd", "no", "dd", "g", "r", "tb", "tx", "tt", "i",
+      "rd", "g", "r", "tb", "tx", "tt", "i",
     ],
     properties: {
       rd: nullableText,
-      no: nullableText,
-      dd: nullableText,
       g: { type: ["string", "null"], enum: ["none", "external", "internal", null] },
       r: nullableNumber,
       tb: nullableNumber,
@@ -75,11 +73,11 @@ function getExtractionJsonSchema(itemType: "PPF" | "Accessory") {
 
 function getInstructions(itemType: "PPF" | "Accessory") {
   const itemRules = itemType === "PPF"
-    ? `PPF item keys: n=printed brand/product; rl=printed roll/batch ID; rc=roll count (1 when row identifies one roll); h=HSN; q=stock sqft (prefer QTY SQ.FTS, ignore PRODUCT WISE SUMMARY, convert sqm×10.7639); w=printed Net Wt (KG) for this detail row; c=aggregate supplier cost from Taxable/Total Value or clear Rate×Qty (never rate alone); ref=reference Purchase Cost. If rc>1, send aggregate q/w/c; server splits per roll. c→Unit Cost; ref→reference-only Purchase Cost.`
-    : `Accessory item keys: n=Item & Description; cat=explicit category or null; h=HSN/SAC; q=Qty; u=unit (NO/NOS/PCS→pcs; allowed sqft/pcs/roll/ltr/kg/set/box); c=Purchase Cost per unit from Rate, else clear Amount÷Qty. Amount is line total. Never use Sell Cost; preserve Master price.`;
+    ? `PPF item keys: n=printed brand/product; rl=printed roll/batch ID; rc=roll count (1 when row identifies one roll); h=HSN; q=stock sqft (prefer QTY SQ.FTS, ignore PRODUCT WISE SUMMARY, convert sqm×10.7639); w=printed Net Wt (KG) for this detail row; c=aggregate supplier cost from Taxable/Total Value or clear Rate×Qty, null if no price (never use rate alone or invent zero); ref=reference Purchase Cost. If rc>1, send aggregate q/w/c; server splits per roll. c→Unit Cost; ref→reference-only Purchase Cost.`
+    : `Accessory item keys: n=Item & Description; cat=explicit category or null; h=HSN/SAC; q=Qty; u=unit (NO/NOS/PCS→pcs; allowed sqft/pcs/roll/ltr/kg/set/box); c=Purchase Cost per unit from Rate, else clear Amount÷Qty; null if no price. Amount is line total. Never use Sell Cost; preserve Master price.`;
 
   return `Extract ${itemType} only from all pages. Selected type is fixed. Map by table headings; include detail rows only; omit totals/summaries; use null if unclear, never guess.
-Return compact JSON only: rd=explicit received date (YYYY-MM-DD); no=document number; dd=printed document date; g=GST mode; r=total GST rate; tb=taxable base; tx=total tax; tt=grand total; i=items. The server maps keys to form fields.
+Return compact JSON only: rd=explicit received date (YYYY-MM-DD); g=GST mode; r=total GST rate; tb=taxable base; tx=total tax; tt=grand total; i=items. The server maps keys to form fields.
 GST: external if item subtotal≈tb and tb+tx≈tt; internal if subtotal≈tt and tb+tx≈tt; none only if explicitly GST-free. Compare within ₹2; otherwise g=null. Item subtotal=Accessory Σ(q×c), PPF Σc. r=printed total rate, else tx÷tb when clear.
 ${itemRules}
 Never infer payment status, method, or records.`;
@@ -116,8 +114,6 @@ function normalizeCompactOutput(output: unknown, itemType: "PPF" | "Accessory"):
   return {
     itemType,
     receivedDate: compact.rd,
-    documentNumber: compact.no,
-    documentDate: compact.dd,
     gstType: compact.g,
     gstRate: compact.r,
     documentTaxableBase: compact.tb,
