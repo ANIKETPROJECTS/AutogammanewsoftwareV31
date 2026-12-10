@@ -13,6 +13,9 @@ test("accepts nullable extraction fields so uncertain values stay blank", () => 
     documentDate: null,
     gstType: null,
     gstRate: null,
+    documentTaxableBase: null,
+    documentTaxTotal: null,
+    documentGrandTotal: null,
     items: [{
       name: "Garware Plus Gloss",
       rollName: "26PEM7123",
@@ -37,6 +40,9 @@ test("rejects unsupported units and malformed received dates", () => {
     documentDate: null,
     gstType: null,
     gstRate: null,
+    documentTaxableBase: null,
+    documentTaxTotal: null,
+    documentGrandTotal: null,
     items: [{
       name: "Dash Camera",
       categoryName: "Electronics",

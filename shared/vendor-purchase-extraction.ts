@@ -14,6 +14,9 @@ const commonFields = {
   documentDate: z.string().trim().nullable(),
   gstType: z.enum(["none", "external", "internal"]).nullable(),
   gstRate: z.number().finite().nonnegative().nullable(),
+  documentTaxableBase: z.number().finite().nonnegative().nullable(),
+  documentTaxTotal: z.number().finite().nonnegative().nullable(),
+  documentGrandTotal: z.number().finite().nonnegative().nullable(),
 };
 
 const ppfItemSchema = z.object({

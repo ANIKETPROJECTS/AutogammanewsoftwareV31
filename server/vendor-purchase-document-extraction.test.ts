@@ -21,28 +21,30 @@ test("sends exactly one focused structured request for each uploaded file", asyn
 
   try {
     nextOutput = {
-      itemType: "PPF",
-      receivedDate: null,
-      documentNumber: null,
-      documentDate: null,
-      gstType: null,
-      gstRate: null,
-      items: [{
-        name: "Example PPF",
-        rollName: null,
-        rollCount: 2,
-        hsnCode: null,
-        quantity: 500,
-        unitCost: 50000,
-        purchaseCostReference: null,
+      rd: null,
+      no: null,
+      dd: null,
+      g: null,
+      r: null,
+      tb: null,
+      tx: null,
+      tt: null,
+      i: [{
+        n: "Example PPF",
+        rl: null,
+        rc: 2,
+        h: null,
+        q: 500,
+        c: 50000,
+        ref: null,
       }, {
-        name: "Unclear roll count",
-        rollName: null,
-        rollCount: null,
-        hsnCode: null,
-        quantity: 700,
-        unitCost: 7000,
-        purchaseCostReference: null,
+        n: "Unclear roll count",
+        rl: null,
+        rc: null,
+        h: null,
+        q: 700,
+        c: 7000,
+        ref: null,
       }],
     };
     const ppfResult = await extractVendorPurchaseDocument(
@@ -55,6 +57,8 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.equal(ppfResult.items.length, 3);
     assert.equal(ppfResult.items[0].quantity, 250);
     assert.equal(ppfResult.items[0].unitCost, 25000);
+    assert.equal(ppfResult.items[0].purchaseCostReference, null);
+    assert.equal("c" in ppfResult.items[0], false);
     assert.equal(ppfResult.items[1].quantity, 250);
     assert.equal(ppfResult.items[2].quantity, null);
     assert.equal(ppfResult.items[2].unitCost, null);
@@ -63,29 +67,34 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     assert.equal(lastRequest.input[0].content.length, 2);
     assert.equal(lastRequest.input[0].content[1].type, "input_image");
     assert.equal(lastRequest.text.format.strict, true);
-    assert.match(lastRequest.input[0].content[0].text, /ROLL NO/);
+    assert.match(lastRequest.input[0].content[0].text, /roll\/batch ID/);
     assert.match(lastRequest.input[0].content[0].text, /QTY SQ\.FTS/);
     assert.match(lastRequest.input[0].content[0].text, /PRODUCT WISE SUMMARY/);
+    assert.match(lastRequest.input[0].content[0].text, /form adds tax/);
+    assert.match(lastRequest.input[0].content[0].text, /c fills Unit Cost and affects totals/);
+    assert.match(lastRequest.input[0].content[0].text, /ref fills Purchase Cost and is reference-only/);
     assert.deepEqual(
-      Object.keys(lastRequest.text.format.schema.properties.items.items.properties),
-      ["name", "rollName", "rollCount", "hsnCode", "quantity", "unitCost", "purchaseCostReference"],
+      Object.keys(lastRequest.text.format.schema.properties.i.items.properties),
+      ["n", "rl", "rc", "h", "q", "c", "ref"],
     );
 
     requestCount = 0;
     nextOutput = {
-      itemType: "Accessory",
-      receivedDate: null,
-      documentNumber: null,
-      documentDate: null,
-      gstType: null,
-      gstRate: null,
-      items: [{
-        name: "Example Accessory",
-        categoryName: null,
-        hsnCode: null,
-        quantity: 2,
-        unit: "pcs",
-        purchaseUnitCost: 1500,
+      rd: null,
+      no: null,
+      dd: null,
+      g: null,
+      r: null,
+      tb: null,
+      tx: null,
+      tt: null,
+      i: [{
+        n: "Example Accessory",
+        cat: null,
+        h: null,
+        q: 2,
+        u: "pcs",
+        c: 1500,
       }],
     };
     const accessoryResult = await extractVendorPurchaseDocument(
@@ -96,13 +105,116 @@ test("sends exactly one focused structured request for each uploaded file", asyn
     );
     assert.equal(requestCount, 1);
     assert.equal(accessoryResult.items.length, 1);
+    assert.equal(accessoryResult.items[0].purchaseUnitCost, 1500);
+    assert.equal(accessoryResult.items[0].unit, "pcs");
+    assert.equal("c" in accessoryResult.items[0], false);
     assert.equal(lastRequest.input[0].content[1].type, "input_file");
     assert.match(lastRequest.input[0].content[0].text, /HSN\/SAC/);
-    assert.match(lastRequest.input[0].content[0].text, /Prefer Rate over Amount/);
+    assert.match(lastRequest.input[0].content[0].text, /Purchase Cost per selected unit from Rate/);
+    assert.match(lastRequest.input[0].content[0].text, /form adds tax/);
+    assert.match(lastRequest.input[0].content[0].text, /tax columns alone do not mean external/);
     assert.deepEqual(
-      Object.keys(lastRequest.text.format.schema.properties.items.items.properties),
-      ["name", "categoryName", "hsnCode", "quantity", "unit", "purchaseUnitCost"],
+      Object.keys(lastRequest.text.format.schema.properties.i.items.properties),
+      ["n", "cat", "h", "q", "u", "c"],
     );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = originalApiKey;
+  }
+});
+
+test("uses purchase-form totals to reconcile document GST treatment", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.OPENAI_API_KEY;
+  let requestCount = 0;
+  process.env.OPENAI_API_KEY = "test-only-not-a-real-key";
+  globalThis.fetch = (async (_input, init) => {
+    requestCount += 1;
+    const isInternal = requestCount === 1;
+    const isExternal = requestCount === 2;
+    const output = {
+      rd: null,
+      no: null,
+      dd: null,
+      g: isInternal ? "external" : isExternal ? "internal" : "external",
+      r: isInternal ? null : isExternal ? 18 : 1,
+      tb: isInternal ? 54952.36 : isExternal ? 2542.37 : 100,
+      tx: isInternal ? 9891.44 : isExternal ? 457.63 : 1,
+      tt: isInternal ? 64844 : isExternal ? 3000 : 101,
+      i: isInternal
+        ? [
+            [6, 1872],
+            [2, 1513.66],
+            [7, 1776.1],
+            [4, 748.65],
+            [4, 793.17],
+            [8, 508.73],
+            [18, 406.1],
+            [18, 349.79],
+            [6, 509.69],
+            [6, 309.75],
+            [8, 1174],
+          ].map(([quantity, purchaseUnitCost]) => ({
+            n: "Example Accessory",
+            cat: null,
+            h: null,
+            q: quantity,
+            u: "pcs",
+            c: purchaseUnitCost,
+          }))
+        : isExternal
+        ? [{
+            n: "Example Accessory",
+            cat: null,
+            h: null,
+            q: 1,
+            u: "pcs",
+            c: 2542.37,
+          }]
+        : [{
+            n: "Ambiguous Accessory",
+            cat: null,
+            h: null,
+            q: 1,
+            u: "pcs",
+            c: 100.5,
+          }],
+    };
+    return new Response(JSON.stringify({ output_text: JSON.stringify(output) }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const internalResult = await extractVendorPurchaseDocument(
+      Buffer.from("internal-case"),
+      "image/jpeg",
+      "internal.jpg",
+      "Accessory",
+    );
+    assert.equal(internalResult.gstType, "internal");
+    assert.equal(internalResult.gstRate, 18);
+    assert.equal(requestCount, 1);
+
+    const externalResult = await extractVendorPurchaseDocument(
+      Buffer.from("external-case"),
+      "image/jpeg",
+      "external.jpg",
+      "Accessory",
+    );
+    assert.equal(externalResult.gstType, "external");
+    assert.equal(requestCount, 2);
+
+    const ambiguousResult = await extractVendorPurchaseDocument(
+      Buffer.from("ambiguous-case"),
+      "image/jpeg",
+      "ambiguous.jpg",
+      "Accessory",
+    );
+    assert.equal(ambiguousResult.gstType, null);
+    assert.equal(requestCount, 3);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY;

@@ -13,39 +13,43 @@ const nullableNumber = { type: ["number", "null"] };
 function getExtractionJsonSchema(itemType: "PPF" | "Accessory") {
   const itemProperties = itemType === "PPF"
     ? {
-        name: nullableText,
-        rollName: nullableText,
-        rollCount: { type: ["integer", "null"], minimum: 1, maximum: 100 },
-        hsnCode: nullableText,
-        quantity: nullableNumber,
-        unitCost: nullableNumber,
-        purchaseCostReference: nullableNumber,
+        n: nullableText,
+        rl: nullableText,
+        rc: { type: ["integer", "null"], minimum: 1, maximum: 100 },
+        h: nullableText,
+        q: nullableNumber,
+        c: nullableNumber,
+        ref: nullableNumber,
       }
     : {
-        name: nullableText,
-        categoryName: nullableText,
-        hsnCode: nullableText,
-        quantity: nullableNumber,
-        unit: {
+        n: nullableText,
+        cat: nullableText,
+        h: nullableText,
+        q: nullableNumber,
+        u: {
           type: ["string", "null"],
           enum: ["sqft", "pcs", "roll", "ltr", "kg", "set", "box", null],
         },
-        purchaseUnitCost: nullableNumber,
+        c: nullableNumber,
       };
   const itemRequired = Object.keys(itemProperties);
 
   return {
     type: "object",
     additionalProperties: false,
-    required: ["itemType", "receivedDate", "documentNumber", "documentDate", "gstType", "gstRate", "items"],
+    required: [
+      "rd", "no", "dd", "g", "r", "tb", "tx", "tt", "i",
+    ],
     properties: {
-      itemType: { type: "string", enum: [itemType] },
-      receivedDate: nullableText,
-      documentNumber: nullableText,
-      documentDate: nullableText,
-      gstType: { type: ["string", "null"], enum: ["none", "external", "internal", null] },
-      gstRate: nullableNumber,
-      items: {
+      rd: nullableText,
+      no: nullableText,
+      dd: nullableText,
+      g: { type: ["string", "null"], enum: ["none", "external", "internal", null] },
+      r: nullableNumber,
+      tb: nullableNumber,
+      tx: nullableNumber,
+      tt: nullableNumber,
+      i: {
         type: "array",
         maxItems: 100,
         items: {
@@ -60,32 +64,56 @@ function getExtractionJsonSchema(itemType: "PPF" | "Accessory") {
 }
 
 function getInstructions(itemType: "PPF" | "Accessory") {
-  const itemInstructions = itemType === "PPF"
-    ? `Extract PPF film line items only. For each row, return:
-- name: PPF brand/product as printed.
-- rollName: roll or batch identifier, if printed.
-- rollCount: number of rolls explicitly represented by this detail row; use 1 for a packing-list row with its own roll number.
-- hsnCode: HSN string, if printed.
-- quantity: aggregate received film AREA for this invoice detail row in sqft. In Garware packing lists, use each detail row's ROLL NO, PRODUCT, and QTY SQ.FTS columns; prefer QTY SQ.FTS over QTY SQ.MTR. Ignore PRODUCT WISE SUMMARY and total rows. If only square metres are given, convert using 1 sqm = 10.7639 sqft. Never treat a roll/box/piece count as sqft; if no area is printed, use null.
-- unitCost: aggregate taxable amount for this invoice detail row. In PPF invoices, map Description of Goods/Product Type to name, HSN CODE to HSN, and Taxable Value/Total Value to the line amount. If the line amount is absent but Rate and Quantity are clear, multiply Rate by Quantity. Do not use a per-sqm Rate by itself as the roll cost. Use null if the amount is unclear.
-- For a packing list, each detail row with its own roll number is one roll. For an invoice row with an explicit Boxes/roll count greater than 1, return the aggregate quantity and aggregate amount once, and set rollCount to that count. The server will split it into one form row per roll. If count or aggregation is unclear, use rollCount 1 only for a clearly single roll; otherwise null.
-- purchaseCostReference: separately printed reference purchase cost only; otherwise null.`
-    : `Extract accessory line items only. For each row, return:
-- name: accessory product as printed.
-- categoryName: only if the document clearly identifies its category; otherwise null.
-- hsnCode: HSN string, if printed.
-- quantity and unit: received amount and its unit, normalized to sqft, pcs, roll, ltr, kg, set, or box. Normalize NO/NOS/PCS to pcs.
-- purchaseUnitCost: supplier cost per selected unit. In accessory tax invoices, map Item & Description to name, HSN/SAC to HSN, Qty and Unit to quantity/unit, and Rate to per-unit purchase cost. Prefer Rate over Amount when both are printed; Amount is the line total, not the unit cost. Use an explicit line total divided by an explicit quantity only when Rate is absent and both values are clear.
-Never return customer Sell Cost; the existing Master sale price remains authoritative.`;
+  const itemRules = itemType === "PPF"
+    ? `Items (PPF form): n=printed brand/product; rl=printed roll/batch ID; rc=roll count (1 for a packing-list row with its own roll number); h=HSN; q=Stock (sqft): prefer QTY SQ.FTS, ignore PRODUCT WISE SUMMARY, convert sqm×10.7639; counts are not area; c=aggregate supplier cost from Taxable Value/Total Value, else clear Rate×Qty (never a per-sqm rate alone); ref=separately printed reference Purchase Cost. With rc>1, return aggregate q/c; server splits per roll. c fills Unit Cost and affects totals; ref fills Purchase Cost and is reference-only. Never interchange them.`
+    : `Items (Accessory form): n=Item & Description; cat=category only if explicit; h=HSN/SAC; q=Qty; u=unit (NO/NOS/PCS→pcs; allowed: sqft, pcs, roll, ltr, kg, set, box); c=Purchase Cost per selected unit from Rate, else clear Amount÷Qty. Amount is line total. Never extract Sell Cost; preserve the app's Master price.`;
 
-  return `Read this supplier invoice or packing list once and fill the selected purchase form.
-The selected type is ${itemType}. Treat this selection as authoritative; do not classify the document or return another purchase type.
-First identify the table headings, then map values by their column headings rather than by nearby text. Inspect all pages and detail rows. Return only item rows for the selected type; exclude totals and summaries.
-Return only values clearly supported by the document. Use null when absent or unclear; never guess.
-${itemInstructions}
-Use receivedDate only for an explicitly printed delivery/received date, in YYYY-MM-DD format. Keep documentDate in the printed format.
-Map GST % and amounts from the tax columns. Use external when the form's taxable base has GST added on top, internal when printed prices already include GST, none only when the document clearly has no GST, otherwise null. gstRate is the total rate; CGST 9% plus SGST 9% is 18%.
-Never infer payment status, payment method, or payment records.`;
+  return `Read this supplier invoice/packing list once for the ${itemType} purchase form; type is fixed. Map table columns, read every page, include detail rows only, and use null rather than guess.
+Output compact JSON keys (the server maps them to the form's full field names): rd=received date (only explicit delivery date, YYYY-MM-DD); no=document number; dd=document date as printed; g=GST mode; r=total GST rate; tb=printed taxable base; tx=printed total tax (CGST+SGST or IGST, evidence only); tt=printed grand total; i=item rows.
+GST form: none=no GST; external=entered item subtotal is pre-GST and form adds tax; internal=entered subtotal already includes tax and form keeps the bill total unchanged. If printed totals are clear, compare item subtotal (Accessory Σ(q×c); PPF Σc) with tt and tb. If Σ+tax≈tt and Σ≈tt, choose internal; if Σ+tax≈tt and Σ≈tb, choose external. Allow ₹2 rounding; tax columns alone do not mean external. Set g=null if incomplete, ambiguous, or inconsistent; derive r from tx÷tb only if printed rates are unclear. Use none only when clearly GST-free.
+${itemRules}
+Return JSON only. Never infer payment status, method, or records.`;
+}
+
+function normalizeCompactOutput(output: unknown, itemType: "PPF" | "Accessory"): unknown {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return output;
+  const compact = output as Record<string, unknown>;
+  const items = Array.isArray(compact.i)
+    ? compact.i.map((value) => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+        const item = value as Record<string, unknown>;
+        return itemType === "PPF"
+          ? {
+              name: item.n,
+              rollName: item.rl,
+              rollCount: item.rc,
+              hsnCode: item.h,
+              quantity: item.q,
+              unitCost: item.c,
+              purchaseCostReference: item.ref,
+            }
+          : {
+              name: item.n,
+              categoryName: item.cat,
+              hsnCode: item.h,
+              quantity: item.q,
+              unit: item.u,
+              purchaseUnitCost: item.c,
+            };
+      })
+    : compact.i;
+  return {
+    itemType,
+    receivedDate: compact.rd,
+    documentNumber: compact.no,
+    documentDate: compact.dd,
+    gstType: compact.g,
+    gstRate: compact.r,
+    documentTaxableBase: compact.tb,
+    documentTaxTotal: compact.tx,
+    documentGrandTotal: compact.tt,
+    items,
+  };
 }
 
 export class PurchaseDocumentExtractionError extends Error {
@@ -110,6 +138,59 @@ function divideAmount(value: number | null, divisor: number, decimals: number): 
   if (value === null) return null;
   const factor = 10 ** decimals;
   return Math.round((value / divisor + Number.EPSILON) * factor) / factor;
+}
+
+function getExtractedItemSubtotal(extraction: VendorPurchaseExtraction): number | null {
+  if (extraction.itemType === "Accessory") {
+    if (extraction.items.length === 0) return null;
+    if (extraction.items.some((item) => item.quantity === null || item.purchaseUnitCost === null)) return null;
+    return extraction.items.reduce(
+      (total, item) => total + (item.quantity || 0) * (item.purchaseUnitCost || 0),
+      0,
+    );
+  }
+  if (extraction.items.length === 0) return null;
+  if (extraction.items.some((item) => item.unitCost === null)) return null;
+  return extraction.items.reduce((total, item) => total + (item.unitCost || 0), 0);
+}
+
+function amountsMatch(left: number, right: number): boolean {
+  return Math.abs(left - right) <= 2;
+}
+
+function getDocumentGstRate(extraction: VendorPurchaseExtraction): number | null {
+  if (extraction.gstRate !== null) return extraction.gstRate;
+  const { documentTaxableBase, documentTaxTotal } = extraction;
+  if (documentTaxableBase === null || documentTaxableBase <= 0 || documentTaxTotal === null) return null;
+  const rate = Math.round((documentTaxTotal / documentTaxableBase) * 10_000) / 100;
+  return rate > 0 && rate <= 100 ? rate : null;
+}
+
+function reconcileGstType(extraction: VendorPurchaseExtraction): VendorPurchaseExtraction {
+  const { documentTaxableBase, documentTaxTotal, documentGrandTotal } = extraction;
+  if (documentTaxableBase === null || documentTaxTotal === null || documentGrandTotal === null) {
+    return extraction;
+  }
+  if (
+    documentTaxTotal <= 0 ||
+    !amountsMatch(documentTaxableBase + documentTaxTotal, documentGrandTotal)
+  ) {
+    return { ...extraction, gstType: null };
+  }
+
+  const itemSubtotal = getExtractedItemSubtotal(extraction);
+  if (itemSubtotal === null) return { ...extraction, gstType: null };
+  const gstRate = getDocumentGstRate(extraction);
+
+  const subtotalMatchesGrandTotal = amountsMatch(itemSubtotal, documentGrandTotal);
+  const subtotalMatchesTaxableBase = amountsMatch(itemSubtotal, documentTaxableBase);
+  if (subtotalMatchesGrandTotal && !subtotalMatchesTaxableBase) {
+    return { ...extraction, gstType: "internal", gstRate };
+  }
+  if (subtotalMatchesTaxableBase && !subtotalMatchesGrandTotal) {
+    return { ...extraction, gstType: "external", gstRate };
+  }
+  return { ...extraction, gstType: null };
 }
 
 function splitPpfInvoiceRows(extraction: PpfPurchaseExtraction): PpfPurchaseExtraction {
@@ -225,17 +306,18 @@ export async function extractVendorPurchaseDocument(
   } catch {
     throw new PurchaseDocumentExtractionError("OpenAI returned unreadable extraction data. Try again.", 502);
   }
+  output = normalizeCompactOutput(output, itemType);
 
   if (itemType === "PPF") {
     const parsed = vendorPurchaseExtractionSchemas.PPF.safeParse(output);
     if (!parsed.success) {
       throw new PurchaseDocumentExtractionError("OpenAI returned data that did not match the purchase form.", 502);
     }
-    return splitPpfInvoiceRows(parsed.data);
+    return splitPpfInvoiceRows(reconcileGstType(parsed.data) as PpfPurchaseExtraction);
   }
   const parsed = vendorPurchaseExtractionSchemas.Accessory.safeParse(output);
   if (!parsed.success) {
     throw new PurchaseDocumentExtractionError("OpenAI returned data that did not match the purchase form.", 502);
   }
-  return parsed.data;
+  return reconcileGstType(parsed.data);
 }
