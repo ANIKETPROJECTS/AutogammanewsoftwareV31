@@ -13,7 +13,7 @@ import {
   Plus, Search, Building2, Phone, Mail, MapPin, Edit2, Trash2,
   ShoppingCart, Package, CalendarDays, ChevronDown, ChevronUp, X,
   ArrowLeft, LayoutGrid, List, ArrowUpDown, Eye, ChevronLeft, ChevronRight,
-  Upload, FileText, Loader2, CheckCircle2, AlertCircle,
+  Upload, FileText,
 } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -27,7 +27,6 @@ import {
   getVendorProfit, getVendorPurchaseRecordGrandTotal, getVendorPurchaseRecordSubtotal,
   getVendorSellingTotal,
 } from "@shared/vendor-purchase-pricing";
-import { parsePurchaseDocumentText } from "@shared/vendor-purchase-document";
 
 // ─── HSN Codes (from Auto Gamma GST/HSN reference sheet) ─────────────────────
 const HSN_CODES = [
@@ -381,13 +380,10 @@ interface ItemRowProps {
 }
 
 function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes, onChange, onRemove }: ItemRowProps) {
-  const [isNewPPF, setIsNewPPF] = useState(Boolean((item as any).ocrNewProduct));
-  const [isNewCategory, setIsNewCategory] = useState(Boolean((item as any).ocrNewCategory));
-  const [isNewAccessory, setIsNewAccessory] = useState(
-    Boolean((item as any).ocrNewProduct && item.itemType === "Accessory"),
-  );
+  const [isNewPPF, setIsNewPPF] = useState(false);
+  const [isNewCategory, setIsNewCategory] = useState(false);
+  const [isNewAccessory, setIsNewAccessory] = useState(false);
   const [showVehiclePricing, setShowVehiclePricing] = useState(false);
-  const ocrConfidence = (item as any).ocrConfidence as "matched" | "suggested" | "manual" | undefined;
 
   const filteredAccessories = accessories.filter(a =>
     (a.category || "").toLowerCase() === (item.categoryName || "").toLowerCase()
@@ -400,7 +396,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
         ...item, name: "", rollName: "", ppfPricing: [], purchaseCost: 0,
         supplierCostBasis: "unitPrice", legacyPurchaseCost: undefined,
         purchaseCostReference: undefined, unitPrice: 0, sellCost: 0, sellingPrice: 0,
-        ocrNewProduct: undefined,
       });
     } else {
       setIsNewPPF(false);
@@ -409,13 +404,13 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
       onChange(idx, {
         ...item, name: val, purchaseCost: 0, supplierCostBasis: "unitPrice",
         legacyPurchaseCost: undefined, purchaseCostReference: undefined,
-        unitPrice: 0, sellCost, sellingPrice: sellCost, ocrNewProduct: undefined,
+        unitPrice: 0, sellCost, sellingPrice: sellCost,
       });
     }
   };
   const handleCategorySelect = (val: string) => {
-    if (val === NEW_CATEGORY_VALUE) { setIsNewCategory(true); onChange(idx, { ...item, categoryName: "", name: "", ocrNewCategory: undefined }); }
-    else { setIsNewCategory(false); onChange(idx, { ...item, categoryName: val, name: "", ocrNewCategory: undefined }); }
+    if (val === NEW_CATEGORY_VALUE) { setIsNewCategory(true); onChange(idx, { ...item, categoryName: "", name: "" }); }
+    else { setIsNewCategory(false); onChange(idx, { ...item, categoryName: val, name: "" }); }
   };
   const handleAccessorySelect = (val: string) => {
     if (val === NEW_ACCESSORY_VALUE) {
@@ -423,7 +418,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
       onChange(idx, {
         ...item, name: "", purchaseCost: 0, supplierCostBasis: "purchaseCost",
         legacyPurchaseCost: undefined, unitPrice: 0, sellCost: 0, sellingPrice: 0,
-        ocrNewProduct: undefined,
       });
     }
     else {
@@ -439,7 +433,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
         unitPrice: 0,
         sellCost,
         sellingPrice: sellCost,
-        ocrNewProduct: undefined,
       });
     }
   };
@@ -483,8 +476,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
               purchaseCostReference: undefined,
               sellCost: 0,
               sellingPrice: 0,
-              ocrNewProduct: undefined,
-              ocrNewCategory: undefined,
             });
           }}
         >
@@ -558,29 +549,11 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
             </>
           )}
         </div>
-        {ocrConfidence && (
-          <span className={`hidden sm:inline-flex flex-shrink-0 items-center rounded-full px-2 py-1 text-[10px] font-medium ${
-            ocrConfidence === "matched"
-              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-              : "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-          }`}>
-            {ocrConfidence === "matched" ? "Matched to Masters" : "Review extracted details"}
-          </span>
-        )}
-
         <button type="button" onClick={() => onRemove(idx)}
           className="h-8 w-8 flex items-center justify-center rounded border border-border/60 text-muted-foreground hover:text-destructive hover:border-destructive/40 transition-colors flex-shrink-0">
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       </div>
-
-      {ocrConfidence && !item.name && (
-        <p className="px-4 pb-2 text-[10px] font-medium text-amber-700">Item: Select manually from Masters</p>
-      )}
-
-      {ocrConfidence && item.itemType === "Accessory" && !item.categoryName && (
-        <p className="px-4 pb-2 text-[10px] font-medium text-amber-700">Category: Fill manually</p>
-      )}
 
       {/* PPF Roll Name */}
       {item.itemType === "PPF" && item.name && (
@@ -595,9 +568,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
           <p className="mt-1 text-[11px] text-muted-foreground">
             This name will appear in PPF Masters.
           </p>
-          {ocrConfidence && !(item as any).rollName && (
-            <p className="mt-1 text-[10px] font-medium text-amber-700">Roll / Batch name: Fill manually</p>
-          )}
         </div>
       )}
 
@@ -608,7 +578,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">HSN Code</label>
             <HsnCombobox value={(item as any).hsnCode || ""} onChange={v => onChange(idx, { ...item, hsnCode: v })} idx={idx} />
-            {ocrConfidence && !item.hsnCode && <p className="text-[10px] font-medium text-amber-700">Fill manually</p>}
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">
@@ -617,7 +586,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
             <Input data-testid={`input-item-qty-${idx}`} className="h-9 text-sm text-center"
               type="number" min={0} placeholder="0" value={item.quantity}
               onChange={e => onChange(idx, { ...item, quantity: Number(e.target.value) })} />
-            {ocrConfidence && !(Number(item.quantity) > 0) && <p className="text-[10px] font-medium text-amber-700">Fill manually</p>}
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">Unit</label>
@@ -657,7 +625,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
                     supplierCostBasis: keepLegacyBasis ? "unitPrice" : "purchaseCost",
                   });
                 }} />
-              {ocrConfidence && !(Number(item.purchaseCost) > 0) && <p className="text-[10px] font-medium text-amber-700">Fill manually</p>}
             </div>
             <div className="space-y-1.5">
               <label htmlFor={`sell-cost-${idx}`} className="text-xs font-medium text-muted-foreground">Sell Cost (₹/{item.unit || "unit"})</label>
@@ -667,7 +634,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
                   const sellCost = e.target.value === "" ? 0 : Number(e.target.value);
                   onChange(idx, { ...item, sellCost, sellingPrice: sellCost });
                 }} />
-              {ocrConfidence && !(Number(item.sellCost) > 0) && <p className="text-[10px] font-medium text-amber-700">Fill manually</p>}
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">Total Purchase Cost</label>
@@ -709,7 +675,6 @@ function ItemRow({ idx, item, ppfMasters, accessories, categories, vehicleTypes,
                     ? { ...item, purchaseCost: unitPrice }
                     : { ...item, unitPrice });
                 }} />
-              {ocrConfidence && !(Number(item.unitPrice) > 0) && <p className="text-[10px] font-medium text-amber-700">Fill manually</p>}
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">Cost total</label>
@@ -839,9 +804,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
   const [expandedItemIdx, setExpandedItemIdx] = useState<number>(0);
   const [documentItemType, setDocumentItemType] = useState<"PPF" | "Accessory" | null>(null);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
-  const [documentStatus, setDocumentStatus] = useState<"idle" | "reading" | "done" | "error">("idle");
-  const [documentProgress, setDocumentProgress] = useState(0);
-  const [documentStatusText, setDocumentStatusText] = useState("");
   const documentInputRef = useRef<HTMLInputElement>(null);
 
   const { data: ppfMasters = [] } = useQuery<PPFMaster[]>({ queryKey: ["/api/masters/ppf"] });
@@ -860,8 +822,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
   const updateItem = (idx: number, updated: any) => setItems(prev => prev.map((item, i) => i === idx ? updated : item));
   const selectDocumentItemType = (itemType: "PPF" | "Accessory") => {
     setDocumentItemType(itemType);
-    setDocumentStatus("idle");
-    setDocumentStatusText("");
     setItems((current) => {
       const first = current[0];
       if (
@@ -922,56 +882,10 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
     },
   });
 
-  const handleDocumentUpload = async (file: File | undefined) => {
+  const handleDocumentUpload = (file: File | undefined) => {
     if (!file) return;
-    if (!documentItemType) {
-      toast({ title: "Choose an item type first", description: "Select PPF or Accessory before uploading the document." });
-      return;
-    }
+    if (!documentItemType) return;
     setDocumentFile(file);
-    setDocumentStatus("reading");
-    setDocumentProgress(0);
-    setDocumentStatusText("Preparing documents…");
-    try {
-      const { readPurchaseDocument } = await import("@/lib/vendor-purchase-document");
-      const result = await readPurchaseDocument(file, (progress, label) => {
-        setDocumentProgress(progress);
-        setDocumentStatusText(label);
-      });
-      const draft = parsePurchaseDocumentText(result.text, {
-        ppfNames: ppfMasters.map((ppf) => ppf.name),
-        accessories: accessories.map((accessory) => ({
-          name: accessory.name,
-          category: accessory.category,
-          sellCost: accessory.price,
-        })),
-        categories: categories.map((category) => category.name),
-      }, documentItemType);
-      if (draft.items.length) {
-        setItems(draft.items);
-        setExpandedItemIdx(0);
-      }
-      if (draft.receivedDate) setReceivedDate(draft.receivedDate);
-      if (draft.gstType !== "none") {
-        setGstType(draft.gstType);
-        if (draft.gstPercent) setGstPercent(draft.gstPercent);
-      }
-      setDocumentStatus("done");
-      setDocumentProgress(100);
-      setDocumentStatusText(
-        draft.items.length
-          ? `Read ${result.pagesProcessed} page${result.pagesProcessed === 1 ? "" : "s"} and filled ${draft.items.length} ${documentItemType} row${draft.items.length === 1 ? "" : "s"}. Review the filled values; missing fields are marked "Fill manually".`
-          : `Read ${result.pagesProcessed} page${result.pagesProcessed === 1 ? "" : "s"}, but found no clear ${documentItemType} item rows. The purchase form is ready for manual entry.`,
-      );
-    } catch (error: any) {
-      setDocumentStatus("error");
-      setDocumentStatusText(error?.message || "Could not read this document. Please try a clearer PDF or image.");
-      toast({
-        title: "Document could not be read",
-        description: error?.message || "Please try a clearer PDF or image.",
-        variant: "destructive",
-      });
-    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1028,9 +942,6 @@ function PurchaseForm({ vendorId, vendorName, purchase, onClose }: PurchaseFormP
     const purchaseItems = validItems.map((item: any) => {
       const {
         legacyPurchaseCost,
-        ocrNewProduct,
-        ocrNewCategory,
-        ocrConfidence,
         ...purchaseItem
       } = item;
       return {
