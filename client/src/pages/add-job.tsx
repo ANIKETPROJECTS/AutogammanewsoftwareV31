@@ -77,6 +77,10 @@ function getPpfRollId(roll: any): string {
   return String(rawId);
 }
 
+function isSunfilmCategory(category: unknown): boolean {
+  return String(category || "").trim().toLowerCase().replace(/[\s_-]+/g, "") === "sunfilm";
+}
+
 function RollCombobox({
   rolls,
   value,
@@ -1428,6 +1432,9 @@ export default function AddJobPage() {
               category: (a as any).category || "",
               price: a.price,
               quantity: a.quantity || 1,
+              customTotalPrice: (a as any).customTotalPrice == null
+                ? undefined
+                : Number((a as any).customTotalPrice),
               hsnCode: (a as any).hsnCode || ""
             };
           }),
@@ -1689,6 +1696,21 @@ export default function AddJobPage() {
   const [selectedAccessory, setSelectedAccessory] = useState("");
   const [accessoryQty, setAccessoryQty] = useState(1);
   const [accessoryWindowType, setAccessoryWindowType] = useState<"4window" | "6window" | "">("");
+  const [additionalSunfilmTotal, setAdditionalSunfilmTotal] = useState("");
+  const sunfilmAccessoryCount = accessoryFields.filter((field: any) => {
+    const master = accessories.find((item) =>
+      String(item.id) === String(field.accessoryId || field.id || field._id || ""),
+    );
+    return isSunfilmCategory(field.category || master?.category);
+  }).length;
+  const selectedAccessoryMaster = accessories.find((item) => String(item.id) === String(selectedAccessory));
+  const selectedAccessoryIsSunfilm = Boolean(
+    selectedAccessory && isSunfilmCategory(selectedAccessoryMaster?.category || selectedAccessoryCategory),
+  );
+  const isAddingAdditionalSunfilm = selectedAccessoryIsSunfilm && sunfilmAccessoryCount > 0;
+  useEffect(() => {
+    setAdditionalSunfilmTotal("");
+  }, [selectedAccessory]);
   const assignedPpfTechnicianIds = Array.from(new Set(
     selectedPpfsForForm.map((ppf: any) => {
       const assignedId = String(ppf.technicianId || "").trim();
@@ -2255,10 +2277,28 @@ export default function AddJobPage() {
   const handleAddAccessory = () => {
     const a = accessories.find(item => item.id === selectedAccessory);
     if (a) {
+      const isSunfilmAccessory = isSunfilmCategory(a.category || selectedAccessoryCategory);
+      const addingAdditionalSunfilm = isSunfilmAccessory && sunfilmAccessoryCount > 0;
+      const enteredSunfilmTotal = Number(additionalSunfilmTotal);
+
       if (a.hasDualPricing && !accessoryWindowType) {
         toast({
           title: "Select Window Type",
           description: "Please select 4 Window or 6 Window pricing for this accessory.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (
+        addingAdditionalSunfilm &&
+        (!additionalSunfilmTotal.trim() ||
+          !Number.isFinite(enteredSunfilmTotal) ||
+          enteredSunfilmTotal < 0)
+      ) {
+        toast({
+          title: "Custom Sunfilm amount required",
+          description: "Enter the total charge for this additional Sunfilm before adding it.",
           variant: "destructive",
         });
         return;
@@ -2271,9 +2311,12 @@ export default function AddJobPage() {
         return sum;
       }, 0);
 
-      const originalQty = jobToEdit?.accessories?.find((acc: any) => 
-        (acc.accessoryId || acc.id || acc._id) === selectedAccessory
-      )?.quantity || 0;
+      const originalQty = (jobToEdit?.accessories || []).reduce((sum: number, acc: any) => {
+        const accessoryId = String(acc.accessoryId || acc.id || acc._id || "");
+        return accessoryId === String(selectedAccessory)
+          ? sum + (Number(acc.quantity) || 0)
+          : sum;
+      }, 0);
 
       const currentFormQty = accessoryFields.reduce((sum, field: any) => {
         if (field.accessoryId === selectedAccessory) {
@@ -2291,7 +2334,9 @@ export default function AddJobPage() {
         ? ` (${accessoryWindowType === "4window" ? "4 Window" : "6 Window"})`
         : "";
 
-      const existingIndex = accessoryFields.findIndex((field: any) => field.accessoryId === a.id);
+      const existingIndex = isSunfilmAccessory
+        ? -1
+        : accessoryFields.findIndex((field: any) => field.accessoryId === a.id);
       if (existingIndex !== -1) {
         const currentAccessories = [...form.getValues("accessories")];
         currentAccessories[existingIndex] = {
@@ -2301,13 +2346,16 @@ export default function AddJobPage() {
         };
         form.setValue("accessories", currentAccessories);
       } else {
+        const customTotalPrice = addingAdditionalSunfilm ? enteredSunfilmTotal : undefined;
+        const quantity = Math.max(1, Number(accessoryQty) || 1);
         appendAccessory({ 
           accessoryId: a.id!, 
           id: a.id!,
           name: `${a.name}${windowLabel}`, 
           category: a.category,
-          price: effectivePrice,
-          quantity: accessoryQty,
+          price: customTotalPrice === undefined ? effectivePrice : customTotalPrice / quantity,
+          quantity,
+          customTotalPrice,
           hsnCode: accessoryHsn || ""
         } as any);
       }
@@ -2321,6 +2369,7 @@ export default function AddJobPage() {
       setAccessoryQty(1);
       setAccessoryHsn("");
       setAccessoryWindowType("");
+      setAdditionalSunfilmTotal("");
     }
   };
 
@@ -4410,6 +4459,28 @@ export default function AddJobPage() {
                     </div>
                   );
                 })()}
+                {isAddingAdditionalSunfilm && (
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                    <div className="md:col-span-5 space-y-1.5">
+                      <label className="text-xs font-bold text-muted-foreground uppercase" htmlFor="additional-sunfilm-total">
+                        Custom total for this additional Sunfilm (₹)
+                      </label>
+                      <Input
+                        id="additional-sunfilm-total"
+                        data-testid="input-additional-sunfilm-total"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={additionalSunfilmTotal}
+                        onChange={(event) => setAdditionalSunfilmTotal(event.target.value)}
+                        placeholder="Enter total charge"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        The first Sunfilm uses its selected price. This total overrides the next selection’s price; quantity still controls stock.
+                      </p>
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                   <div className="md:col-span-5 space-y-1.5">
                     <label className="text-xs font-bold text-muted-foreground uppercase">HSN Code</label>
@@ -4422,9 +4493,12 @@ export default function AddJobPage() {
                     <div className="h-11 flex items-center px-3 border rounded-md bg-slate-50 font-medium text-slate-700">
                       {selectedAccessory ? (() => {
                         const accessory = accessories.find(a => a.id === selectedAccessory);
-                        const originalQty = jobToEdit?.accessories?.find((acc: any) => 
-                          (acc.accessoryId || acc.id || acc._id) === selectedAccessory
-                        )?.quantity || 0;
+                        const originalQty = (jobToEdit?.accessories || []).reduce((sum: number, acc: any) => {
+                          const accessoryId = String(acc.accessoryId || acc.id || acc._id || "");
+                          return accessoryId === String(selectedAccessory)
+                            ? sum + (Number(acc.quantity) || 0)
+                            : sum;
+                        }, 0);
                         const usedInCurrentJob = accessoryFields.reduce((sum, field: any) => {
                           if (field.accessoryId === selectedAccessory) {
                             return sum + (Number(field.quantity) || 0);
@@ -4452,6 +4526,11 @@ export default function AddJobPage() {
                       <div className="flex flex-col">
                         <span className="text-sm font-medium">{(field as any).name}</span>
                         <span className="text-xs text-muted-foreground">Quantity: {(field as any).quantity || 1}</span>
+                        {(field as any).customTotalPrice !== undefined && (
+                          <span className="mt-1 text-xs font-medium text-blue-700">
+                            Custom total: ₹{Number((field as any).customTotalPrice).toLocaleString("en-IN")}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         <Button variant="ghost" size="icon" type="button" onClick={() => removeAccessory(index)} className="h-8 w-8 text-slate-400 hover:text-red-600">

@@ -434,7 +434,10 @@ export const jobCardSchema = z.object({
     customTotalPrice: z.coerce.number().min(0).optional(),
     warranty: z.string().optional(),
   })).default([]),
-  accessories: z.array(jobCardItemSchema.extend({ quantity: z.number().optional() })).default([]),
+  accessories: z.array(jobCardItemSchema.extend({
+    quantity: z.number().optional(),
+    customTotalPrice: z.coerce.number().min(0).optional(),
+  })).default([]),
   paintingDenting: z.array(paintingDentingJobItemSchema).default([]).superRefine((items, ctx) => {
     const seenPanels = new Set<string>();
     items.forEach((item, index) => {

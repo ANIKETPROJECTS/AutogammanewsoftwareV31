@@ -23,3 +23,4 @@
 - [Payment method naming](payment-method-naming.md) — use “UPI / GPay” instead of standalone “UPI” and normalize historical UPI records.
 - [PPF technician commission tracking](ppf-technician-commission-tracking.md) — count completed PPF vehicles monthly; do not calculate commission amounts unless requested.
 - [Self Kiosk tablet use](self-kiosk-tablet-usage.md) — the Self Kiosk is used on tablets, so preserve touch-friendly layouts across tablet orientations.
+- [Sunfilm accessory pricing](sunfilm-accessory-pricing.md) — first Sunfilm uses its configured price; additional Sunfilm selections use a saved custom total.
