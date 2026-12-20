@@ -36,6 +36,7 @@ import { format } from "date-fns";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { calculateGstAmounts } from "@shared/gst";
+import { calculateBusinessInvoicePricing } from "@shared/business-invoice-pricing";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
 import {
   Table,
@@ -475,53 +476,112 @@ export default function JobDetailsPage() {
               <CardContent className="p-6">
                 <div className="space-y-4">
                   {(() => {
-                    const itemsTotal = [
-                      ...(job.services || []),
-                      ...(job.ppfs || []),
-                      ...(job.accessories || [])
-                    ].reduce((acc, curr) => acc + (curr.price || 0) * getJobItemQuantity(curr), 0);
-                    const subtotal = itemsTotal + (job.laborCharge || 0) - (job.discount || 0);
-                    const gstRate = job.gst || 0;
-                    const gstMode = job.gstMode || "exclusive";
-                    const { gstAmount } = calculateGstAmounts(subtotal, gstRate, gstMode);
-                    const gstModeLabel = gstMode === "inclusive" ? "Including GST" : "Excluding GST";
+                    const pricing = calculateBusinessInvoicePricing({
+                      items: [
+                        ...(job.services || []).map((item) => ({
+                          ...item,
+                          quantity: getJobItemQuantity(item),
+                          type: "Service",
+                          business: item.business || "Auto Gamma",
+                        })),
+                        ...(job.ppfs || []).map((item) => ({
+                          ...item,
+                          quantity: getJobItemQuantity(item),
+                          type: "PPF",
+                          business: item.business || "Auto Gamma",
+                        })),
+                        ...(job.accessories || []).map((item) => ({
+                          ...item,
+                          quantity: getJobItemQuantity(item),
+                          type: "Accessory",
+                          business: item.business || "Auto Gamma",
+                        })),
+                        ...(job.paintingDenting || []).map((item) => ({
+                          price: item.price,
+                          quantity: 1,
+                          type: "Service",
+                          business: item.business || "Auto Gamma",
+                        })),
+                        ...(job.complimentaryItems || []).map((item) => ({
+                          price: 0,
+                          quantity: 1,
+                          type: "Complimentary",
+                          business: item.business || "Auto Gamma",
+                        })),
+                      ],
+                      laborCharge: job.laborCharge || 0,
+                      laborBusiness: job.laborBusiness || "Auto Gamma",
+                      discount: job.discount || 0,
+                      autoGammaDiscount: job.autoGammaDiscount || 0,
+                      agnxDiscount: job.agnxDiscount || 0,
+                      gstRate: job.gst || 0,
+                      gstMode: job.gstMode || "exclusive",
+                    });
+                    const combinedTotal = pricing.reduce((sum, entry) => sum + entry.invoiceTotal, 0);
+                    const isMultiBusiness = pricing.length > 1;
 
                     return (
                       <>
-                        <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                          <span>Labor Charge</span>
-                          <span className="text-base font-bold text-slate-900">₹{(job.laborCharge || 0).toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                          <span>Discount</span>
-                          <span className="text-base font-bold text-green-600">-₹{(job.discount || 0).toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                          <span>GST ({gstRate}%) · {gstModeLabel}</span>
-                          <span className="text-base font-bold text-slate-900">₹{Math.round(gstAmount).toLocaleString()}</span>
-                        </div>
+                        {pricing.map((entry) => {
+                          const summary = entry.calculation.summary;
+                          const isAutoGamma = entry.business === "Auto Gamma";
+                          const showGst = isAutoGamma && entry.gstRate > 0 && summary.gstAmount > 0;
+                          return (
+                            <div key={entry.business} className="space-y-3">
+                              {isMultiBusiness && (
+                                <p className="border-b border-slate-100 pb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+                                  {entry.business} invoice
+                                </p>
+                              )}
+                              {entry.laborCharge > 0 && (
+                                <div className="flex justify-between items-center text-sm font-medium text-slate-500">
+                                  <span>Labor Charge</span>
+                                  <span className="text-base font-bold text-slate-900">₹{entry.laborCharge.toLocaleString()}</span>
+                                </div>
+                              )}
+                              {entry.discount > 0 && (
+                                <div className="flex justify-between items-center text-sm font-medium text-slate-500">
+                                  <span>Discount</span>
+                                  <span className="text-base font-bold text-green-600">-₹{entry.discount.toLocaleString()}</span>
+                                </div>
+                              )}
+                              {showGst && (
+                                <>
+                                  <div className="flex justify-between items-center text-sm font-medium text-slate-500">
+                                    <span>SGST ({(entry.gstRate / 2).toFixed(2)}%)</span>
+                                    <span className="text-base font-bold text-slate-900">₹{summary.sgstAmount.toLocaleString()}</span>
+                                  </div>
+                                  <div className="flex justify-between items-center text-sm font-medium text-slate-500">
+                                    <span>CGST ({(entry.gstRate / 2).toFixed(2)}%)</span>
+                                    <span className="text-base font-bold text-slate-900">₹{summary.cgstAmount.toLocaleString()}</span>
+                                  </div>
+                                </>
+                              )}
+                              <div className="flex justify-between items-center text-sm font-medium text-slate-500 border-t border-slate-100 pt-2">
+                                <span>
+                                  {isMultiBusiness ? "Invoice Total" : "Estimated Cost"}
+                                  {showGst && (
+                                    <span className="ml-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                      ({entry.gstMode === "inclusive" ? "GST included" : "GST added"})
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="text-lg font-black text-slate-900">
+                                  ₹{Math.round(entry.invoiceTotal).toLocaleString()}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {isMultiBusiness && (
+                          <div className="flex justify-between items-center border-t border-slate-200 pt-3 text-sm font-bold text-slate-700">
+                            <span>Combined Invoice Total</span>
+                            <span className="text-lg font-black text-slate-900">₹{Math.round(combinedTotal).toLocaleString()}</span>
+                          </div>
+                        )}
                       </>
                     );
                   })()}
-                  <div className="flex justify-between items-center text-sm font-medium text-slate-500 pt-2 border-t border-slate-100">
-                         <span>
-                           Estimated Cost{" "}
-                           <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                             ({job.gstMode === "inclusive" ? "GST included" : "before GST"})
-                           </span>
-                         </span>
-                    <span className="text-lg font-black text-slate-900">
-                      {(() => {
-                        const itemsTotal = [
-                          ...(job.services || []),
-                          ...(job.ppfs || []),
-                          ...(job.accessories || [])
-                        ].reduce((acc, curr) => acc + (curr.price || 0) * getJobItemQuantity(curr), 0);
-                        const subtotal = itemsTotal + (job.laborCharge || 0) - (job.discount || 0);
-                        return `₹${subtotal.toLocaleString()}`;
-                      })()}
-                    </span>
-                  </div>
                   <div className="flex justify-between items-center text-sm font-medium text-slate-500 pt-2 border-t border-slate-100">
                     <span>Assigned Technician</span>
                     <span className="text-base font-bold text-red-600">

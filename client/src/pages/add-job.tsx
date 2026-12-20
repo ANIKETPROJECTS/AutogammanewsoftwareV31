@@ -26,7 +26,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useForm, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { calculateGstAmounts, formatGstAmount, splitGstAmount } from "@shared/gst";
+import { calculateGstAmounts, formatGstAmount } from "@shared/gst";
+import { calculateBusinessInvoicePricing } from "@shared/business-invoice-pricing";
 import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -1899,6 +1900,54 @@ export default function AddJobPage() {
     }
   }, [form.watch("discount"), discountType]);
   const [businessAssignments, setBusinessAssignments] = useState<Record<string, string>>({});
+  const calculateCurrentJobBusinessPricing = (values: any) => {
+    const discount = Number(values.discount) || 0;
+    const autoGammaDiscount = discountBusiness === "Split"
+      ? Number(discountSplit.autoGamma) || 0
+      : discountBusiness === "Auto Gamma" ? discount : 0;
+    const agnxDiscount = discountBusiness === "Split"
+      ? Number(discountSplit.agnx) || 0
+      : discountBusiness === "AGNX" ? discount : 0;
+
+    return calculateBusinessInvoicePricing({
+      items: [
+        ...(values.services || []).map((item: any, index: number) => ({
+          ...item,
+          type: "Service",
+          business: businessAssignments[`service-${index}`] || "Auto Gamma",
+        })),
+        ...(values.ppfs || []).map((item: any, index: number) => ({
+          ...item,
+          price: freePpfWearAndTear ? 0 : item.price,
+          type: "PPF",
+          business: businessAssignments[`ppf-${index}`] || "Auto Gamma",
+        })),
+        ...(values.accessories || []).map((item: any, index: number) => ({
+          ...item,
+          type: "Accessory",
+          business: businessAssignments[`accessory-${index}`] || "Auto Gamma",
+        })),
+        ...(values.paintingDenting || []).map((item: any, index: number) => ({
+          ...item,
+          type: "Service",
+          business: businessAssignments[`paintingDenting-${index}`] || "Auto Gamma",
+        })),
+        ...(values.complimentaryItems || []).map((item: any, index: number) => ({
+          ...item,
+          price: 0,
+          type: "Complimentary",
+          business: businessAssignments[`complimentary-${index}`] || "Auto Gamma",
+        })),
+      ],
+      laborCharge: Number(values.laborCharge) || 0,
+      laborBusiness,
+      discount,
+      autoGammaDiscount,
+      agnxDiscount,
+      gstRate: Number(values.gst) || 0,
+      gstMode: values.gstMode || "exclusive",
+    });
+  };
   const [pendingFormData, setPendingFormData] = useState<any>(null);
   const [markAsPaid, setMarkAsPaid] = useState(false);
   const [payments, setPayments] = useState<{ amount: string; method: string; date: string }[]>([
@@ -1935,19 +1984,8 @@ export default function AddJobPage() {
       const sanitizedValue = String(value).replace(/[^0-9.]/g, "");
       finalValue = sanitizedValue;
 
-      const totalEstimatedCost = [...form.getValues("services"), ...form.getValues("ppfs"), ...form.getValues("accessories")].reduce((acc, curr) => {
-        const itemPrice = Number(curr.price || 0);
-        const itemQty = Number(curr.quantity || 1);
-        return acc + (itemPrice * itemQty);
-      }, (form.getValues("paintingDenting") || []).reduce((sum, item) => sum + Number(item.price || 0), 0)) +
-        Number(form.getValues("laborCharge") || 0) - Number(form.getValues("discount") || 0);
-      const gstRate = Number(form.getValues("gst") || 0);
-      const gstMode = form.getValues("gstMode") || "exclusive";
-      const { totalAmount: totalEstimatedCostWithGst } = calculateGstAmounts(
-        totalEstimatedCost,
-        gstRate,
-        gstMode,
-      );
+      const totalEstimatedCostWithGst = calculateCurrentJobBusinessPricing(form.getValues())
+        .reduce((sum, entry) => sum + entry.invoiceTotal, 0);
       
       const otherPaymentsTotal = payments.reduce((acc, p, i) => i === index ? acc : acc + Number(p.amount || 0), 0);
       const maxAllowed = Math.max(0, totalEstimatedCostWithGst - otherPaymentsTotal);
@@ -1962,21 +2000,9 @@ export default function AddJobPage() {
   };
 
   const getSingleBusinessInvoiceTotal = (business: string) => {
-    const values = form.getValues();
-    const subtotal = [
-      ...(values.services || []),
-      ...(values.ppfs || []),
-      ...(values.accessories || []),
-    ].reduce(
-      (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
-      (values.paintingDenting || []).reduce((sum, item) => sum + (Number(item.price) || 0), 0),
-    ) + Number(values.laborCharge || 0) - Number(values.discount || 0);
-    const gstRate = business === "Auto Gamma" ? Number(values.gst || 0) : 0;
-    return Math.max(0, Math.round(calculateGstAmounts(
-      subtotal,
-      gstRate,
-      values.gstMode || "exclusive",
-    ).totalAmount));
+    const entry = calculateCurrentJobBusinessPricing(form.getValues())
+      .find((pricing) => pricing.business === business);
+    return Math.max(0, Math.round(entry?.invoiceTotal || 0));
   };
 
   const handleAddService = () => {
@@ -2390,21 +2416,8 @@ export default function AddJobPage() {
     try {
       console.log("Form submitted with data:", data);
       
-      const subtotal = [...data.services, ...data.ppfs.map(ppf => ({
-        ...ppf,
-        price: freePpfWearAndTear ? 0 : ppf.price,
-      })), ...data.accessories].reduce((acc, curr) => {
-        const itemPrice = Number(curr.price || 0);
-        const itemQty = Number(curr.quantity || 1);
-        return acc + (itemPrice * itemQty);
-      }, data.paintingDenting.reduce((sum, item) => sum + Number(item.price || 0), 0)) +
-        (Number(data.laborCharge) || 0) - (Number(data.discount) || 0);
-      const gstRate = Number(data.gst || 0);
-      const { totalAmount: totalEstimatedCost } = calculateGstAmounts(
-        subtotal,
-        gstRate,
-        data.gstMode || "exclusive",
-      );
+      const totalEstimatedCost = calculateCurrentJobBusinessPricing(data)
+        .reduce((sum, entry) => sum + entry.invoiceTotal, 0);
       
       const payload = {
         ...data,
@@ -4681,48 +4694,76 @@ export default function AddJobPage() {
                       </FormItem>
                     )}
                   />
-                  <FormField
-                    control={form.control}
-                    name="gst"
-                    render={({ field }) => (
-                      <FormItem>
-                        <div className="flex items-center justify-between gap-2">
-                          <FormLabel className="text-sm font-semibold text-slate-700">GST (%)</FormLabel>
-                          <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
-                            {(["exclusive", "inclusive"] as const).map((mode) => (
-                              <button
-                                key={mode}
-                                type="button"
-                                onClick={() => form.setValue("gstMode", mode, { shouldDirty: true })}
-                                className={`rounded px-2 py-1 text-[10px] font-semibold transition-colors ${
-                                  form.watch("gstMode") === mode
-                                    ? "bg-white text-red-600 shadow-sm"
-                                    : "text-slate-500 hover:text-slate-700"
-                                }`}
-                              >
-                                {mode === "exclusive" ? "Excluding GST" : "Including GST"}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <FormControl>
-                          <Input 
-                            type="text" 
-                            inputMode="numeric"
-                            pattern="[0-9]*"
-                            value={field.value} 
-                            onChange={e => {
-                              const val = e.target.value.replace(/\D/g, "");
-                              field.onChange(val === "" ? 0 : parseInt(val));
-                            }} 
-                            placeholder="0"
-                            className="h-11 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" 
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  {(() => {
+                    const hasAutoGammaItems = [
+                      ...(form.watch("services") || []).map((item: any, index: number) => ({
+                        item,
+                        business: businessAssignments[`service-${index}`] || "Auto Gamma",
+                      })),
+                      ...(form.watch("ppfs") || []).map((item: any, index: number) => ({
+                        item,
+                        business: businessAssignments[`ppf-${index}`] || "Auto Gamma",
+                      })),
+                      ...(form.watch("accessories") || []).map((item: any, index: number) => ({
+                        item,
+                        business: businessAssignments[`accessory-${index}`] || "Auto Gamma",
+                      })),
+                      ...(form.watch("paintingDenting") || []).map((item: any, index: number) => ({
+                        item,
+                        business: businessAssignments[`paintingDenting-${index}`] || "Auto Gamma",
+                      })),
+                    ].some(({ item, business }) => business === "Auto Gamma" && Number(item.price || 0) > 0) ||
+                      (Number(form.watch("laborCharge") || 0) > 0 && laborBusiness === "Auto Gamma");
+                    if (!hasAutoGammaItems) return null;
+
+                    return (
+                      <FormField
+                        control={form.control}
+                        name="gst"
+                        render={({ field }) => (
+                          <FormItem>
+                            <div className="flex items-center justify-between gap-2">
+                              <FormLabel className="text-sm font-semibold text-slate-700">Auto Gamma GST (%)</FormLabel>
+                              <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+                                {(["exclusive", "inclusive"] as const).map((mode) => (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    onClick={() => form.setValue("gstMode", mode, { shouldDirty: true })}
+                                    className={`rounded px-2 py-1 text-[10px] font-semibold transition-colors ${
+                                      form.watch("gstMode") === mode
+                                        ? "bg-white text-red-600 shadow-sm"
+                                        : "text-slate-500 hover:text-slate-700"
+                                    }`}
+                                  >
+                                    {mode === "exclusive" ? "Excluding GST" : "Including GST"}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <FormControl>
+                              <Input
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
+                                value={field.value}
+                                onChange={e => {
+                                  const val = e.target.value.replace(/\D/g, "");
+                                  field.onChange(val === "" ? 0 : parseInt(val));
+                                }}
+                                placeholder="0"
+                                className="h-11 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                            </FormControl>
+                            <p className="text-xs text-muted-foreground">
+                              Applied only to Auto Gamma invoices. AGNX invoices remain GST-free.
+                            </p>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    );
+                  })()}
                 </div>
                 <FormField
                   control={form.control}
@@ -4780,40 +4821,49 @@ export default function AddJobPage() {
                       
                       <div className="border-t pt-2 mt-2 space-y-2">
                         {(() => {
-                          const grandTotal = [...form.watch("services"), ...form.watch("ppfs"), ...form.watch("accessories")].reduce((acc, curr) => acc + ((Number(curr.price) || 0) * (Number(curr.quantity) || 1)), (form.watch("paintingDenting") || []).reduce((sum, item) => sum + Number(item.price || 0), 0)) +
-                            Number(form.watch("laborCharge") || 0) -
-                            Number(form.watch("discount") || 0);
-                           const gstRate = Number(form.watch("gst") || 0);
-                           const gstMode = form.watch("gstMode") || "exclusive";
-                           const {
-                             taxableSubtotal,
-                             gstAmount,
-                             totalAmount: totalWithGst,
-                           } = calculateGstAmounts(grandTotal, gstRate, gstMode);
-                            const { sgstAmount, cgstAmount } = splitGstAmount(gstAmount);
+                          form.watch("services");
+                          form.watch("ppfs");
+                          form.watch("accessories");
+                          form.watch("paintingDenting");
+                          form.watch("complimentaryItems");
+                          form.watch("laborCharge");
+                          form.watch("discount");
+                          form.watch("gst");
+                          form.watch("gstMode");
+                          const pricing = calculateCurrentJobBusinessPricing(form.getValues());
+                          const subtotal = pricing.reduce(
+                            (sum, entry) => sum + entry.calculation.summary.grossAmount - entry.calculation.summary.discountAmount,
+                            0,
+                          );
+                          const cgstAmount = pricing.reduce((sum, entry) =>
+                            sum + (entry.business === "Auto Gamma" ? entry.calculation.summary.cgstAmount : 0), 0);
+                          const sgstAmount = pricing.reduce((sum, entry) =>
+                            sum + (entry.business === "Auto Gamma" ? entry.calculation.summary.sgstAmount : 0), 0);
+                          const autoGammaGstAmount = pricing.reduce((sum, entry) =>
+                            sum + (entry.business === "Auto Gamma" ? entry.calculation.summary.gstAmount : 0), 0);
+                          const autoGammaRate = pricing.find((entry) => entry.business === "Auto Gamma")?.gstRate || 0;
+                          const totalEstimatedCost = pricing.reduce((sum, entry) => sum + entry.invoiceTotal, 0);
                           return (
                             <>
                               <div className="flex justify-between items-center text-sm font-medium">
-                                 <span className="text-slate-500">
-                                   Subtotal{gstMode === "inclusive" ? " (GST included)" : ""}
-                                 </span>
-                                <span>₹{Math.round(grandTotal).toLocaleString()}</span>
+                                <span className="text-slate-500">Subtotal</span>
+                                <span>₹{Math.round(subtotal).toLocaleString()}</span>
                               </div>
-                              {gstRate > 0 && (
+                              {autoGammaRate > 0 && autoGammaGstAmount > 0 && (
                                 <>
                                   <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                                    <span>SGST ({(gstRate / 2).toFixed(2)}%)</span>
-                                      <span>₹{formatGstAmount(sgstAmount)}</span>
+                                    <span>SGST ({(autoGammaRate / 2).toFixed(2)}%) · Auto Gamma</span>
+                                    <span>₹{formatGstAmount(sgstAmount)}</span>
                                   </div>
                                   <div className="flex justify-between items-center text-sm font-medium text-slate-500">
-                                    <span>CGST ({(gstRate / 2).toFixed(2)}%)</span>
-                                      <span>₹{formatGstAmount(cgstAmount)}</span>
+                                    <span>CGST ({(autoGammaRate / 2).toFixed(2)}%) · Auto Gamma</span>
+                                    <span>₹{formatGstAmount(cgstAmount)}</span>
                                   </div>
                                 </>
                               )}
                               <div className="flex justify-between items-center pt-2 border-t border-slate-200">
                                 <span className="text-base font-bold text-slate-900">Total Estimated Cost</span>
-                                <span className="text-xl font-black text-red-600">₹{Math.round(totalWithGst).toLocaleString()}</span>
+                                <span className="text-xl font-black text-red-600">₹{Math.round(totalEstimatedCost).toLocaleString()}</span>
                               </div>
                             </>
                           );
