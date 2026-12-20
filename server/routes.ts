@@ -49,6 +49,7 @@ import {
   getItemSellCost,
   getVendorItemPurchaseCost,
 } from "@shared/vendor-purchase-pricing";
+import { buildMonthlyTechnicianPpfWork } from "./technician-ppf-work";
 import { reportWhatsAppSendToLiveChat, getLiveChatReportingStatus } from "./whatsapp-live-chat";
 import { saveLiveChatReportStatus, loadLiveChatReportStatus } from "./whatsapp-live-chat-status";
 import {
@@ -1883,6 +1884,62 @@ app.use((req, res, next) => {
   app.get(api.technicians.list.path, async (req, res) => {
     const technicians = await storage.getTechnicians();
     res.json(technicians);
+  });
+
+  app.get(api.technicians.ppfWork.path, async (req, res) => {
+    const month = Number(req.query.month);
+    const year = Number(req.query.year);
+    if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000) {
+      return res.status(400).json({ message: "Choose a valid month and year." });
+    }
+
+    try {
+      const technicians = await storage.getTechnicians();
+      const technician = technicians.find((item) => String(item.id) === req.params.id);
+      if (!technician) return res.status(404).json({ message: "Technician not found." });
+
+      const monthPrefix = `${year}-${String(month).padStart(2, "0")}-`;
+      const completedJobCards = await JobCardModel.find({
+        status: "Completed",
+        completedDate: { $regex: `^${monthPrefix}` },
+        "ppfs.0": { $exists: true },
+      })
+        .select("_id jobNo status completedDate customerName make model year licensePlate vehicleType ppfs.technician ppfs.technicianId ppfs.name")
+        .lean();
+      const work = buildMonthlyTechnicianPpfWork({
+        jobCards: completedJobCards as any[],
+        technicianId: String(technician.id),
+        technicianName: technician.name,
+        allTechnicianNames: technicians.map((item) => item.name),
+        month,
+        year,
+      });
+
+      const jobCardIds = work.map((entry) => entry.jobCardId);
+      const invoices = jobCardIds.length
+        ? await InvoiceModel.find({ jobCardId: { $in: jobCardIds } })
+            .select("jobCardId invoiceNo")
+            .lean()
+        : [];
+      const invoiceNumbersByJobCard = new Map<string, string[]>();
+      for (const invoice of invoices) {
+        const jobCardId = String(invoice.jobCardId || "");
+        const invoiceNo = String(invoice.invoiceNo || "").trim();
+        if (!jobCardId || !invoiceNo) continue;
+        const current = invoiceNumbersByJobCard.get(jobCardId) || [];
+        if (!current.includes(invoiceNo)) current.push(invoiceNo);
+        invoiceNumbersByJobCard.set(jobCardId, current);
+      }
+
+      const entries = work.map((entry) => ({
+        ...entry,
+        invoiceNumbers: (invoiceNumbersByJobCard.get(entry.jobCardId) || []).sort(),
+      }));
+      return res.json({ month, year, completedVehicleCount: entries.length, entries });
+    } catch (error: any) {
+      console.error("[Technician PPF work] Failed to load monthly history:", error?.message || error);
+      return res.status(500).json({ message: "Could not load completed PPF vehicles." });
+    }
   });
 
   app.post(api.technicians.create.path, async (req, res) => {

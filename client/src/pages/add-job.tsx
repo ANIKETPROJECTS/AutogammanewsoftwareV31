@@ -1334,6 +1334,20 @@ export default function AddJobPage() {
           });
           
           if (existing) {
+            const existingTechnicianId = String(existing.technicianId || "");
+            const incomingTechnicianId = String(p.technicianId || "");
+            const existingTechnicianName = String(existing.technician || "").trim().toLocaleLowerCase();
+            const incomingTechnicianName = String(p.technician || "").trim().toLocaleLowerCase();
+            if (
+              (existingTechnicianId && incomingTechnicianId && existingTechnicianId !== incomingTechnicianId) ||
+              (!existingTechnicianId && !incomingTechnicianId && existingTechnicianName && incomingTechnicianName && existingTechnicianName !== incomingTechnicianName)
+            ) {
+              existing.technicianId = "";
+              existing.technician = "";
+            } else {
+              existing.technicianId ||= incomingTechnicianId;
+              existing.technician ||= p.technician;
+            }
             existing.wearAndTearFree = Boolean(existing.wearAndTearFree || p.wearAndTearFree || freePpfWasApplied);
             existing.standardPrice = Number(existing.standardPrice ?? p.standardPrice ?? p.price ?? 0);
             if (existing.customTotalPrice === undefined && p.customTotalPrice !== undefined) {
@@ -1392,6 +1406,7 @@ export default function AddJobPage() {
               customTotalPrice: (p as any).customTotalPrice,
               wearAndTearFree: Boolean((p as any).wearAndTearFree || freePpfWasApplied),
               technician: p.technician,
+              technicianId: (p as any).technicianId || "",
               rollUsed: p.rollUsed,
               rollsUsed: p.rollsUsed || (p.rollId ? [{
                 rollId: p.rollId,
@@ -1656,6 +1671,10 @@ export default function AddJobPage() {
   const [selectedServiceVehicleType, setSelectedServiceVehicleType] = useState("");
   const [selectedServiceWarranty, setSelectedServiceWarranty] = useState("");
   const [selectedTechnician, setSelectedTechnician] = useState("");
+  const [selectedPpfTechnician, setSelectedPpfTechnician] = useState("");
+  useEffect(() => {
+    setSelectedPpfTechnician("");
+  }, [jobId, quotationId]);
   const [selectedPPF, setSelectedPPF] = useState("");
   const currentPPF = ppfMasters.find(p => p.id === selectedPPF);
   const [selectedPPFRoll, setSelectedPPFRoll] = useState("");
@@ -1670,6 +1689,37 @@ export default function AddJobPage() {
   const [selectedAccessory, setSelectedAccessory] = useState("");
   const [accessoryQty, setAccessoryQty] = useState(1);
   const [accessoryWindowType, setAccessoryWindowType] = useState<"4window" | "6window" | "">("");
+  const assignedPpfTechnicianIds = Array.from(new Set(
+    selectedPpfsForForm.map((ppf: any) => {
+      const assignedId = String(ppf.technicianId || "").trim();
+      if (assignedId) return assignedId;
+      const matchingTechnicians = technicians.filter((technician) =>
+        String(technician.name || "").trim().toLocaleLowerCase() ===
+        String(ppf.technician || "").trim().toLocaleLowerCase(),
+      );
+      return matchingTechnicians.length === 1 ? String(matchingTechnicians[0].id) : "";
+    }).filter(Boolean),
+  ));
+  const ppfTechnicianId = selectedPpfTechnician ||
+    (assignedPpfTechnicianIds.length === 1 ? assignedPpfTechnicianIds[0] : "");
+  const ppfTechnician = technicians.find((technician) => String(technician.id) === ppfTechnicianId);
+
+  const handlePpfTechnicianChange = (technicianId: string) => {
+    const technician = technicians.find((item) => String(item.id) === technicianId);
+    setSelectedPpfTechnician(technicianId);
+    const currentPpfs = form.getValues("ppfs") || [];
+    if (currentPpfs.length) {
+      form.setValue(
+        "ppfs",
+        currentPpfs.map((ppf: any) => ({
+          ...ppf,
+          technicianId,
+          technician: technician?.name || "",
+        })),
+        { shouldDirty: true },
+      );
+    }
+  };
 
   const addPaintingPanels = () => {
     const existing = new Set<string>((form.getValues("paintingDenting") || []).map(item => item.panel.trim().toLowerCase()));
@@ -1979,8 +2029,17 @@ export default function AddJobPage() {
     const selectedRollId = String(selectedPPFRoll || "");
     const roll = p?.rolls?.find((r: any) => getPpfRollId(r) === selectedRollId);
     const rollId = getPpfRollId(roll) || selectedRollId;
-    const tech = technicians.find(t => t.id === selectedTechnician);
+    const tech = ppfTechnician;
     const vehicleType = form.getValues("vehicleType");
+
+    if (!tech) {
+      toast({
+        title: "PPF technician required",
+        description: "Select the technician responsible for this vehicle's PPF work.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     if (!vehicleType) {
       toast({
@@ -2124,6 +2183,7 @@ export default function AddJobPage() {
           name: updatedName,
           warranty: effectiveWarranty,
           technician: tech?.name || existingField.technician,
+          technicianId: tech?.id || existingField.technicianId,
           standardPrice: Number(existingField.standardPrice ?? standardPackagePrice),
           customTotalPrice: ppfTouchupMode ? undefined : existingCustomTotal,
           wearAndTearFree: freePpfWearAndTear,
@@ -2161,6 +2221,7 @@ export default function AddJobPage() {
             rollName: roll?.name || "Unknown Roll",
             rollUsed: rollQty || 0
           }],
+            technicianId: tech?.id,
            standardPrice: standardPriceForItem,
            customTotalPrice,
            wearAndTearFree: freePpfWearAndTear,
@@ -2176,7 +2237,6 @@ export default function AddJobPage() {
       setRollQty(0);
       setAdditionalPpfTotal("");
       setPpfHsn("");
-      setSelectedTechnician("");
       if (ppfTouchupMode) {
         setPpfTouchupMode(false);
         setPpfTouchupPrice(0);
@@ -3936,6 +3996,32 @@ export default function AddJobPage() {
                     <span className="block text-xs text-amber-800">All PPF added to this job card will be free. Roll usage and stock deduction still apply.</span>
                   </span>
                 </label>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                  <div className="md:col-span-5 space-y-1.5">
+                    <label className="text-xs font-bold text-muted-foreground uppercase">
+                      PPF Technician <span className="text-destructive">*</span>
+                    </label>
+                    <Select value={ppfTechnicianId} onValueChange={handlePpfTechnicianChange}>
+                      <SelectTrigger data-testid="select-ppf-technician" className="h-11">
+                        <SelectValue placeholder="Select PPF technician" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {technicians
+                          .filter((technician) =>
+                            technician.status === "active" || String(technician.id) === ppfTechnicianId,
+                          )
+                          .map((technician) => (
+                            <SelectItem key={technician.id} value={String(technician.id)}>
+                              {technician.name}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <p className="md:col-span-7 pb-2 text-xs text-muted-foreground">
+                    This technician is credited once for this vehicle’s completed PPF job and applies to all PPF items on this job card.
+                  </p>
+                </div>
                 <div className="kiosk-product-grid grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                   <div className="md:col-span-3 space-y-1.5">
                     <label className="text-xs font-bold text-muted-foreground uppercase">PPF</label>

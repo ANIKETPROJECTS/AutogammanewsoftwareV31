@@ -13,6 +13,7 @@ import {
   vehicleTypeSchema,
   technicianSchema,
   insertTechnicianSchema,
+  technicianPpfWorkSummarySchema,
   employeeLoanSchema,
   insertEmployeeLoanSchema,
   loanRepaymentSchema,
@@ -243,6 +244,16 @@ export const api = {
       path: "/api/technicians",
       responses: {
         200: z.array(technicianSchema),
+      },
+    },
+    ppfWork: {
+      method: "GET" as const,
+      path: "/api/technicians/:id/ppf-work",
+      responses: {
+        200: technicianPpfWorkSummarySchema,
+        400: z.object({ message: z.string() }),
+        404: z.object({ message: z.string() }),
+        500: z.object({ message: z.string() }),
       },
     },
     create: {

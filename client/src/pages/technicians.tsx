@@ -12,7 +12,13 @@ import {
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { api } from "@shared/routes";
-import { Technician, TechnicianSalaryRecord, TechnicianAbsence, TechnicianIncrement } from "@shared/schema";
+import {
+  Technician,
+  TechnicianSalaryRecord,
+  TechnicianAbsence,
+  TechnicianIncrement,
+  TechnicianPpfWorkSummary,
+} from "@shared/schema";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -437,6 +443,10 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
   const { data: increments = [] } = useQuery<TechnicianIncrement[]>({
     queryKey: [`/api/technicians/${technician.id}/increments`],
   });
+  const ppfWorkUrl = `/api/technicians/${technician.id}/ppf-work?month=${viewMonth}&year=${viewYear}`;
+  const { data: ppfWork, isLoading: isLoadingPpfWork, isError: hasPpfWorkError } = useQuery<TechnicianPpfWorkSummary>({
+    queryKey: [ppfWorkUrl],
+  });
 
   const isCurrentMonth = viewMonth === now.getMonth() + 1 && viewYear === now.getFullYear();
 
@@ -491,10 +501,10 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold">
               <CalendarDays className="h-4 w-4 text-primary" />
-              Choose salary month
+              Choose month
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Select the month you are recording, even if you are entering it later.
+              Select the month for the salary and completed PPF vehicle records below.
             </p>
           </div>
           {isCurrentMonth && (
@@ -505,9 +515,9 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
         </div>
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <div className="space-y-1.5">
-            <Label htmlFor="salary-period-month">Month</Label>
+            <Label htmlFor="technician-period-month">Month</Label>
             <Select value={String(viewMonth)} onValueChange={(value) => setViewMonth(Number(value))}>
-              <SelectTrigger id="salary-period-month" data-testid="select-salary-month" className="h-10">
+              <SelectTrigger id="technician-period-month" data-testid="select-salary-month" className="h-10">
                 <SelectValue placeholder="Choose month" />
               </SelectTrigger>
               <SelectContent>
@@ -518,9 +528,9 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="salary-period-year">Year</Label>
+            <Label htmlFor="technician-period-year">Year</Label>
             <Select value={String(viewYear)} onValueChange={(value) => setViewYear(Number(value))}>
-              <SelectTrigger id="salary-period-year" data-testid="select-salary-year" className="h-10">
+              <SelectTrigger id="technician-period-year" data-testid="select-salary-year" className="h-10">
                 <SelectValue placeholder="Choose year" />
               </SelectTrigger>
               <SelectContent>
@@ -553,6 +563,69 @@ function TechnicianDetail({ technician, onBack, onEdit }: {
         <MonthlySalaryCard technician={technician} record={monthRecord} month={viewMonth} year={viewYear} />
         <MonthlyAbsencesCard key={`${viewYear}-${viewMonth}`} technician={technician} absences={monthAbsences} month={viewMonth} year={viewYear} />
       </div>
+
+      <section className="rounded-xl border border-border/60 bg-background">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 px-4 py-4 sm:px-5">
+          <div>
+            <h2 className="text-base font-bold">Completed PPF vehicles</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Vehicles with completed PPF job cards for {MONTHS[viewMonth - 1]} {viewYear}.
+            </p>
+          </div>
+          <div className="rounded-full bg-primary/10 px-3 py-1.5 text-sm font-bold text-primary">
+            {ppfWork?.completedVehicleCount ?? 0} {ppfWork?.completedVehicleCount === 1 ? "vehicle" : "vehicles"}
+          </div>
+        </div>
+        {isLoadingPpfWork ? (
+          <div className="px-5 py-10 text-center text-sm text-muted-foreground">Loading completed PPF vehicles…</div>
+        ) : hasPpfWorkError ? (
+          <div role="alert" className="px-5 py-10 text-center text-sm text-destructive">
+            Could not load completed PPF vehicles for this month.
+          </div>
+        ) : ppfWork?.entries.length ? (
+          <div className="divide-y divide-border/40">
+            {ppfWork.entries.map((entry) => {
+              const vehicleName = [entry.make, entry.model, entry.year].filter(Boolean).join(" ");
+              return (
+                <div
+                  key={entry.jobCardId}
+                  data-testid={`ppf-work-${entry.jobCardId}`}
+                  className="grid gap-3 px-4 py-4 text-sm sm:grid-cols-2 lg:grid-cols-5 sm:px-5"
+                >
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Completed</p>
+                    <p className="mt-1 font-medium">{entry.completedDate || "—"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Vehicle</p>
+                    <p className="mt-1 font-semibold">{entry.licensePlate || "Registration not recorded"}</p>
+                    <p className="text-xs text-muted-foreground">{vehicleName || entry.vehicleType || "Vehicle details not recorded"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Customer</p>
+                    <p className="mt-1 font-medium">{entry.customerName || "—"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Job card / invoice</p>
+                    <p className="mt-1 font-medium">{entry.jobNo || "—"}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {entry.invoiceNumbers.length ? entry.invoiceNumbers.join(", ") : "Invoice not found"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">PPF work</p>
+                    <p className="mt-1 text-muted-foreground">{entry.ppfNames.join(", ") || "PPF"}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="px-5 py-10 text-center text-sm text-muted-foreground">
+            No completed PPF vehicles recorded for this month.
+          </div>
+        )}
+      </section>
 
       {/* Salary History */}
       <SalaryHistorySection technician={technician} records={salaryRecords} />

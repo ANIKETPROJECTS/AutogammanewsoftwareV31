@@ -21,3 +21,4 @@
 - [Business analytics attribution](business-analytics-attribution.md) — keep costs and activity without a verified business tag unassigned or global; do not fabricate business splits.
 - [Invoice financial-year numbering](invoice-financial-year-numbering.md) — AG and AGNX invoice IDs use India’s April–March financial year, month, and sequence.
 - [Payment method naming](payment-method-naming.md) — use “UPI / GPay” instead of standalone “UPI” and normalize historical UPI records.
+- [PPF technician commission tracking](ppf-technician-commission-tracking.md) — count completed PPF vehicles monthly; do not calculate commission amounts unless requested.

@@ -196,6 +196,29 @@ export type Technician = z.infer<typeof technicianSchema>;
 export const insertTechnicianSchema = technicianSchema.omit({ id: true });
 export type InsertTechnician = z.infer<typeof insertTechnicianSchema>;
 
+export const technicianPpfWorkEntrySchema = z.object({
+  jobCardId: z.string(),
+  jobNo: z.string(),
+  invoiceNumbers: z.array(z.string()),
+  completedDate: z.string(),
+  customerName: z.string(),
+  make: z.string(),
+  model: z.string(),
+  year: z.string(),
+  licensePlate: z.string(),
+  vehicleType: z.string(),
+  ppfNames: z.array(z.string()),
+});
+export type TechnicianPpfWorkEntry = z.infer<typeof technicianPpfWorkEntrySchema>;
+
+export const technicianPpfWorkSummarySchema = z.object({
+  month: z.number().int().min(1).max(12),
+  year: z.number().int().min(2000),
+  completedVehicleCount: z.number().int().nonnegative(),
+  entries: z.array(technicianPpfWorkEntrySchema),
+});
+export type TechnicianPpfWorkSummary = z.infer<typeof technicianPpfWorkSummarySchema>;
+
 // Employee Loans
 export const loanRepaymentSchema = z.object({
   id: z.string(),
@@ -401,6 +424,7 @@ export const jobCardSchema = z.object({
   services: z.array(jobCardItemSchema.extend({ technician: z.string().optional(), warranty: z.string().optional() })).default([]),
   ppfs: z.array(jobCardItemSchema.extend({ 
     technician: z.string().optional(),
+    technicianId: z.string().optional(),
     rollId: z.string().optional(),
     rollName: z.string().optional(),
     rollUsed: z.coerce.number().min(0).optional().default(0),
