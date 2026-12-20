@@ -682,7 +682,7 @@ export default function InvoicePage() {
     },
   });
 
-  const filteredInvoices = useMemo(() => {
+  const allBusinessFilteredInvoices = useMemo(() => {
     let result = [...invoices];
 
     // Search
@@ -693,11 +693,6 @@ export default function InvoicePage() {
         inv.customerName.toLowerCase().includes(lowerSearch) ||
         inv.phoneNumber.toLowerCase().includes(lowerSearch)
       );
-    }
-
-    // Business Filter
-    if (businessFilter !== "all") {
-      result = result.filter(inv => inv.business === businessFilter);
     }
 
     // Date Range Filter
@@ -714,6 +709,14 @@ export default function InvoicePage() {
       });
     }
 
+    return result;
+  }, [invoices, searchTerm, fromDate, toDate]);
+
+  const filteredInvoices = useMemo(() => {
+    let result = businessFilter === "all"
+      ? [...allBusinessFilteredInvoices]
+      : allBusinessFilteredInvoices.filter(inv => inv.business === businessFilter);
+
     // Sort
     if (sortConfig) {
       result.sort((a, b) => {
@@ -727,7 +730,7 @@ export default function InvoicePage() {
     }
 
     return result;
-  }, [invoices, searchTerm, businessFilter, fromDate, toDate, sortConfig]);
+  }, [allBusinessFilteredInvoices, businessFilter, sortConfig]);
 
   const handleSort = (key: keyof Invoice) => {
     setSortConfig(prev => {
@@ -874,14 +877,18 @@ export default function InvoicePage() {
     }
   };
 
-  const downloadExcel = (businessType: "Auto Gamma" | "AGNX", sourceInvoices?: Invoice[]) => {
+  const downloadExcel = (businessType: "Auto Gamma" | "AGNX" | "All Businesses", sourceInvoices?: Invoice[]) => {
     const pool = sourceInvoices ?? invoices;
-    const businessInvoices = pool.filter(inv => inv.business === businessType);
+    const businessInvoices = businessType === "All Businesses"
+      ? pool
+      : pool.filter(inv => inv.business === businessType);
     
     if (businessInvoices.length === 0) {
       toast({
         title: "No data",
-        description: `No invoices found for ${businessType}`,
+        description: businessType === "All Businesses"
+          ? "No invoices found for the selected search and date filters"
+          : `No invoices found for ${businessType}`,
         variant: "destructive"
       });
       return;
@@ -1380,6 +1387,15 @@ export default function InvoicePage() {
           </Select>
 
           {/* Download buttons */}
+          <Button
+            variant="outline"
+            onClick={() => downloadExcel("All Businesses", allBusinessFilteredInvoices)}
+            className="h-9 gap-2 border-slate-200 bg-white text-sm hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+            data-testid="button-download-all-businesses"
+          >
+            <Download className="h-4 w-4" />
+            All Businesses ({allBusinessFilteredInvoices.length})
+          </Button>
           <Button
             variant="outline"
             onClick={() => downloadExcel("Auto Gamma", filteredInvoices)}
