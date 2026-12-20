@@ -455,7 +455,7 @@ export const jobCardSchema = z.object({
   autoGammaDiscount: z.number().optional().default(0),
   agnxDiscount: z.number().optional().default(0),
   discount: z.number().default(0),
-  gst: z.number().default(18),
+  gst: z.number().default(0),
   gstMode: gstModeSchema,
   serviceNotes: z.string().optional(),
   status: jobCardStatusSchema.default("Pending"),

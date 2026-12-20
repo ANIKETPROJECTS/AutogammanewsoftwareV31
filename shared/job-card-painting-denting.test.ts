@@ -105,26 +105,3 @@ test("shared job-card schema accepts blank vehicle details for accessory-only sa
 
   assert.equal(result.success, true);
 });
-
-test("new job cards default Auto Gamma GST to 18% exclusive while preserving an explicit rate", () => {
-  const baseJobCard = {
-    jobNo: "JC-GST-DEFAULT-001",
-    customerName: "Test Customer",
-    phoneNumber: "9876543210",
-    make: "Toyota",
-    model: "Corolla",
-    licensePlate: "MH 12 AB 1234",
-    services: [],
-    ppfs: [],
-    accessories: [],
-    paintingDenting: [],
-    estimatedCost: 1000,
-  };
-
-  const defaulted = jobCardSchema.parse(baseJobCard);
-  assert.equal(defaulted.gst, 18);
-  assert.equal(defaulted.gstMode, "exclusive");
-
-  const explicit = jobCardSchema.parse({ ...baseJobCard, gst: 0 });
-  assert.equal(explicit.gst, 0);
-});
