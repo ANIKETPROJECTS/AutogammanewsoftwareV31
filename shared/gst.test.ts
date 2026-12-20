@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateInvoice } from "./gst";
+import { jobCardSchema } from "./schema";
 
 const money = (value: number) => Math.round(value * 100);
 
@@ -53,6 +54,38 @@ test("exclusive discount allocation preserves existing invoice total", () => {
   );
   assertBalanced(result, 4130, "exclusive");
   assert.deepEqual(result.lines.map((line) => line.invoiceDiscountAllocation), [125, 375]);
+});
+
+test("a new Auto Gamma job card's default produces 9% CGST and 9% SGST", () => {
+  const job = jobCardSchema.parse({
+    jobNo: "JC-GST-DEFAULT-001",
+    customerName: "Test Customer",
+    phoneNumber: "9876543210",
+    make: "Toyota",
+    model: "Corolla",
+    licensePlate: "MH 12 AB 1234",
+    services: [],
+    ppfs: [],
+    accessories: [],
+    paintingDenting: [],
+    estimatedCost: 1000,
+  });
+  const result = calculateInvoice({
+    items: [{ name: "Service", price: 1000, quantity: 1 }],
+    discount: 0,
+    gstRate: job.gst,
+    gstMode: job.gstMode,
+  });
+
+  assert.deepEqual(
+    [
+      result.summary.taxableValue,
+      result.summary.cgstAmount,
+      result.summary.sgstAmount,
+      result.grandTotal,
+    ],
+    [1000, 90, 90, 1180],
+  );
 });
 
 test("inclusive multi-line result reconciles line rounding to invoice taxable amount", () => {
