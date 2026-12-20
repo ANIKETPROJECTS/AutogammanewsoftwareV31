@@ -4223,10 +4223,11 @@ export default function AddJobPage() {
               </>
             )}
 
+            <div className={`flex flex-col ${isSelfKiosk ? "gap-4 sm:gap-6" : "gap-6"}`}>
             {(!isSelfKiosk || kioskProductSection === "accessories") && (
               <>
             {/* Accessories Section */}
-            <Card className="border-slate-200">
+            <Card className={`border-slate-200 ${isSelfKiosk ? "order-2" : ""}`}>
               <CardHeader 
                 className="border-b bg-slate-50/50 py-4 px-6 cursor-pointer hover:bg-slate-100/50 transition-colors"
                 onClick={() => setAccessoriesExpanded(!accessoriesExpanded)}
@@ -4465,7 +4466,9 @@ export default function AddJobPage() {
               </CardContent>
               )}
             </Card>
-            <Card className="border-emerald-200" data-testid="section-complimentary">
+              </>
+            )}
+            <Card className={`border-emerald-200 ${isSelfKiosk ? "order-1" : ""}`} data-testid="section-complimentary">
               <CardHeader className="border-b bg-emerald-50/50 py-4 px-6">
                 <div className="flex items-center gap-2">
                   <Gift className="h-5 w-5 text-emerald-700" />
@@ -4622,8 +4625,7 @@ export default function AddJobPage() {
                 </p>
               </CardContent>
             </Card>
-              </>
-            )}
+            </div>
               </>
             )}
 
