@@ -22,3 +22,4 @@
 - [Invoice financial-year numbering](invoice-financial-year-numbering.md) — AG and AGNX invoice IDs use India’s April–March financial year, month, and sequence.
 - [Payment method naming](payment-method-naming.md) — use “UPI / GPay” instead of standalone “UPI” and normalize historical UPI records.
 - [PPF technician commission tracking](ppf-technician-commission-tracking.md) — count completed PPF vehicles monthly; do not calculate commission amounts unless requested.
+- [Self Kiosk tablet use](self-kiosk-tablet-usage.md) — the Self Kiosk is used on tablets, so preserve touch-friendly layouts across tablet orientations.

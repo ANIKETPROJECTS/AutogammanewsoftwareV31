@@ -240,7 +240,7 @@ function SelfKioskHome({
   onStartCheckIn: () => void;
 }) {
   return (
-    <div className="min-h-screen overflow-hidden bg-[#f7f8fa] px-4 py-3 text-slate-900 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
+      <div className="kiosk-screen min-h-[100dvh] overflow-x-hidden bg-[#f7f8fa] px-4 py-3 text-slate-900 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
       <div className="pointer-events-none absolute -left-32 -top-32 h-72 w-72 rounded-full bg-red-100/60 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-40 -right-32 h-96 w-96 rounded-full bg-slate-200/70 blur-3xl" />
 
@@ -259,7 +259,7 @@ function SelfKioskHome({
             </p>
           </div>
 
-          <div className="mx-auto mt-4 grid w-full max-w-5xl grid-cols-1 gap-2 sm:mt-7 sm:gap-4 lg:mt-8 lg:grid-cols-2 lg:gap-5">
+          <div className="kiosk-home-grid mx-auto mt-4 grid w-full max-w-5xl grid-cols-1 gap-3 sm:mt-7 sm:gap-4 lg:mt-8 lg:grid-cols-2 lg:gap-5">
             <button
               type="button"
               onClick={onOpenInquiry}
@@ -517,7 +517,7 @@ function SelfKioskInquiry({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <div className="min-h-screen overflow-y-auto bg-slate-50 px-3 py-4 sm:px-5 sm:py-5 lg:px-8">
+    <div className="kiosk-screen min-h-[100dvh] overflow-y-auto bg-slate-50 px-3 py-4 sm:px-5 sm:py-5 lg:px-8">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 sm:gap-6">
         <div className="flex items-start gap-3 sm:gap-4">
           <Button type="button" variant="outline" size="icon" onClick={onBack} className="mt-0 shrink-0">
@@ -808,7 +808,7 @@ function SelfKioskTicket({ onBack }: { onBack: () => void }) {
   const isExistingCustomer = Boolean(matchedCustomerId);
 
   return (
-    <div className="min-h-screen overflow-y-auto bg-slate-50 px-3 py-4 sm:px-5 sm:py-5 lg:px-8">
+    <div className="kiosk-screen min-h-[100dvh] overflow-y-auto bg-slate-50 px-3 py-4 sm:px-5 sm:py-5 lg:px-8">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 sm:gap-6">
         <div className="flex items-start gap-3 sm:gap-4">
           <Button type="button" variant="outline" size="icon" onClick={onBack} className="mt-0 shrink-0">
@@ -2927,7 +2927,7 @@ export default function AddJobPage() {
   const kioskStepLabels = ["Customer & Vehicle", "Services & Products", "Billing"];
 
   const pageContent = (
-      <div className={`${isSelfKiosk ? "kiosk-form mx-auto min-h-screen w-full max-w-5xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-5 sm:py-5 lg:px-8" : "space-y-6 max-w-5xl mx-auto pb-12"}`}>
+      <div className={`${isSelfKiosk ? "kiosk-form mx-auto min-h-[100dvh] w-full max-w-5xl space-y-4 overflow-x-clip px-3 py-4 sm:space-y-6 sm:px-5 sm:py-5 lg:px-8" : "space-y-6 max-w-5xl mx-auto pb-12"}`}>
         <div className="flex items-start gap-3 sm:gap-4">
           {isSelfKiosk ? (
             <Button
@@ -3033,7 +3033,7 @@ export default function AddJobPage() {
                   key={label}
                   type="button"
                   onClick={() => step < kioskStep && goToKioskStep(step)}
-                  className={`min-w-0 rounded-lg px-1.5 py-2 text-center text-[10px] font-bold leading-tight transition-colors sm:px-2 sm:text-[11px] ${
+                  className={`min-h-12 min-w-0 rounded-lg px-1.5 py-2 text-center text-[10px] font-bold leading-tight transition-colors sm:px-2 sm:text-[11px] ${
                     active
                       ? "bg-red-600 text-white"
                       : complete
@@ -3063,7 +3063,7 @@ export default function AddJobPage() {
             }
           }}
         >
-          <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-5xl overflow-y-auto overscroll-contain">
             <DialogHeader>
               <DialogTitle>
                 {viewingKioskInvoice ? `Invoice #${viewingKioskInvoice.invoiceNo}` : "Invoices"}
@@ -3650,7 +3650,7 @@ export default function AddJobPage() {
                     setKioskProductSection("services");
                     setServicesExpanded(true);
                   }}
-                  className={`min-w-0 rounded-lg px-1.5 py-2.5 text-center text-[11px] font-bold leading-tight transition-colors sm:px-2 sm:py-3 sm:text-xs ${
+                  className={`min-h-14 min-w-0 rounded-lg px-1.5 py-2.5 text-center text-[11px] font-bold leading-tight transition-colors sm:px-2 sm:py-3 sm:text-xs ${
                     kioskProductSection === "services" ? "bg-red-600 text-white" : "bg-slate-50 text-slate-600"
                   }`}
                 >
@@ -3664,7 +3664,7 @@ export default function AddJobPage() {
                     setKioskProductSection("ppf");
                     setPpfExpanded(true);
                   }}
-                  className={`rounded-lg px-2 py-3 text-center text-xs font-bold transition-colors ${
+                  className={`min-h-14 rounded-lg px-2 py-3 text-center text-xs font-bold transition-colors ${
                     kioskProductSection === "ppf" ? "bg-red-600 text-white" : "bg-slate-50 text-slate-600"
                   }`}
                 >
@@ -3678,7 +3678,7 @@ export default function AddJobPage() {
                     setKioskProductSection("accessories");
                     setAccessoriesExpanded(true);
                   }}
-                  className={`rounded-lg px-2 py-3 text-center text-xs font-bold transition-colors ${
+                  className={`min-h-14 rounded-lg px-2 py-3 text-center text-xs font-bold transition-colors ${
                     kioskProductSection === "accessories" ? "bg-red-600 text-white" : "bg-slate-50 text-slate-600"
                   }`}
                 >
@@ -5441,7 +5441,7 @@ export default function AddJobPage() {
 
   return isSelfKiosk ? (
     <>
-      <div className="min-h-screen bg-slate-50 text-slate-900">{pageContent}</div>
+      <div className="kiosk-screen min-h-[100dvh] overflow-x-clip bg-slate-50 text-slate-900">{pageContent}</div>
       {viewingKioskInvoice && typeof document !== "undefined" &&
         createPortal(
           <div id="invoice-print-root" aria-hidden="true">

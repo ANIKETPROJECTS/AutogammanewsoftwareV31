@@ -296,9 +296,9 @@ function ExpenseViewDialog({ expense, onClose }: { expense: Expense; onClose: ()
 function ExpensesShell({ children, onBack }: { children: ReactNode; onBack?: () => void }) {
   if (!onBack) return <Layout>{children}</Layout>;
   return (
-    <div className="min-h-screen bg-[#f7f8fa]">
-      <div className="mx-auto max-w-6xl px-6 pt-5">
-        <Button variant="outline" onClick={onBack}>Back to self kiosk</Button>
+    <div className="kiosk-expenses kiosk-screen min-h-[100dvh] bg-[#f7f8fa]">
+      <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 sm:pt-5">
+        <Button variant="outline" onClick={onBack} className="min-h-12">Back to self kiosk</Button>
       </div>
       {children}
     </div>
@@ -362,21 +362,21 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
 
   return (
     <ExpensesShell onBack={onBack}>
-      <div className="p-6 space-y-6 max-w-6xl mx-auto">
+      <div className={`${onBack ? "space-y-5 px-4 py-4 sm:space-y-6 sm:px-6 sm:py-6" : "p-6 space-y-6"} max-w-6xl mx-auto`}>
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className={`flex gap-3 ${onBack ? "flex-col sm:flex-row sm:items-center sm:justify-between" : "items-center justify-between"}`}>
           <div>
             <h1 className="text-3xl font-bold text-slate-900">Expenses</h1>
             <p className="text-muted-foreground mt-1">Track and manage your business expenses.</p>
           </div>
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
             <DialogTrigger asChild>
-              <Button data-testid="btn-add-expense" className="flex items-center gap-2">
+              <Button data-testid="btn-add-expense" className={`flex items-center gap-2 ${onBack ? "min-h-12 w-full sm:w-auto" : ""}`}>
                 <Plus className="h-4 w-4" />
                 Add Expense
               </Button>
             </DialogTrigger>
-            <DialogContent>
+              <DialogContent className={onBack ? "kiosk-expenses-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto" : undefined}>
               <DialogHeader>
                 <DialogTitle>Add New Expense</DialogTitle>
               </DialogHeader>
@@ -420,7 +420,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
         </div>
 
         {/* Filters row */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className={`flex flex-wrap items-center gap-3 ${onBack ? "[&>*]:min-w-0" : ""}`}>
           <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -488,6 +488,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
           </div>
         ) : (
           <div className="rounded-md border border-slate-200 overflow-hidden">
+            <div className={onBack ? "kiosk-expense-table" : undefined}>
             <Table>
               <TableHeader>
                 <TableRow className="bg-slate-50">
@@ -565,6 +566,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
                 Total: ₹{fmtINR(filteredTotal)}
               </span>
             </div>
+            </div>
           </div>
         )}
 
@@ -584,7 +586,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
         />
 
         <Dialog open={!!viewingExpense} onOpenChange={(open) => !open && setViewingExpense(null)}>
-          <DialogContent className="max-w-md">
+          <DialogContent className={`max-w-md ${onBack ? "kiosk-expenses-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto" : ""}`}>
             <DialogHeader>
               <DialogTitle>Expense Details</DialogTitle>
             </DialogHeader>
@@ -596,7 +598,7 @@ export default function ExpensesPage({ onBack }: { onBack?: () => void } = {}) {
 
         {/* Edit Dialog */}
         <Dialog open={!!editingExpense} onOpenChange={(open) => !open && setEditingExpense(null)}>
-          <DialogContent>
+          <DialogContent className={onBack ? "kiosk-expenses-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto" : undefined}>
             <DialogHeader>
               <DialogTitle>Edit Expense</DialogTitle>
             </DialogHeader>

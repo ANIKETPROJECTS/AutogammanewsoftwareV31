@@ -100,7 +100,7 @@ function KioskHeader({
 
 function kioskFrame(children: ReactNode, header: ReactNode) {
   return (
-    <main className="min-h-screen bg-[#f7f8fa] px-4 py-4 text-slate-900 sm:px-6 sm:py-6">
+    <main className="kiosk-frame min-h-[100dvh] bg-[#f7f8fa] px-4 py-4 text-slate-900 sm:px-6 sm:py-6">
       <div className="mx-auto w-full max-w-5xl">
         {header}
         {children}

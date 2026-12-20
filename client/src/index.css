@@ -133,6 +133,73 @@
   }
 }
 
+/* Tablet-first ergonomics are scoped to the shared Self Kiosk surfaces. */
+.kiosk-screen {
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+.kiosk-screen input:not([type="checkbox"]):not([type="radio"]),
+.kiosk-screen textarea,
+.kiosk-screen [role="combobox"],
+.kiosk-form input:not([type="checkbox"]):not([type="radio"]),
+.kiosk-form textarea,
+.kiosk-form [role="combobox"] {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.kiosk-screen button,
+.kiosk-form button,
+.kiosk-frame button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.kiosk-screen [data-radix-scroll-area-viewport],
+.kiosk-screen .overflow-y-auto,
+.kiosk-form .overflow-y-auto {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kiosk-frame {
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+.kiosk-frame input:not([type="checkbox"]):not([type="radio"]),
+.kiosk-frame textarea,
+.kiosk-frame [role="combobox"] {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.kiosk-expenses .kiosk-expense-table {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kiosk-expenses-dialog {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .kiosk-home-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .kiosk-frame {
+    padding-inline: 1rem;
+  }
+}
+
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
