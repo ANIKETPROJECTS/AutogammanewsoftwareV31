@@ -11,7 +11,7 @@ export const SUNFILM_COVERAGE_OPTIONS: Array<{
   { value: "front", label: "Front" },
   { value: "back", label: "Back" },
   { value: "all", label: "All" },
-  { value: "custom", label: "Custom area" },
+  { value: "custom", label: "Add another area name" },
 ];
 
 const COVERED_AREAS: Record<Exclude<SunfilmCoverage, "custom">, string[]> = {

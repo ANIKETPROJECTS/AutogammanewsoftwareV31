@@ -165,9 +165,10 @@ async function priceConfiguredSunfilmLines(
     const accessoryId = accessoryIdForJobLine(line);
     if (!accessoryId || !mongoose.Types.ObjectId.isValid(accessoryId)) return line;
     const master = await AccessoryMasterModel.findById(accessoryId);
-    if (!master || !isSunfilmAccessoryCategory(master.category) || !(master as any).sunfilmOptions?.length) {
+    if (!master || !isSunfilmAccessoryCategory(master.category)) {
       return line;
     }
+    const configuredOptions = (master as any).sunfilmOptions as any[] || [];
 
     const previousIndex = previousAccessories.findIndex((previous, index) =>
       !matchedPrevious.has(index) &&
@@ -199,7 +200,9 @@ async function priceConfiguredSunfilmLines(
     }
 
     const selectedIds = new Set((line.sunfilmSections || []).map((section: any) => String(section.id || "")));
-    const configuredOptions = (master as any).sunfilmOptions as any[];
+    if (!configuredOptions.length) {
+      throw new Error(`Configure Sunfilm area prices for "${master.name}" in Masters before adding it to a job.`);
+    }
     const selectedSections = configuredOptions.filter((option) => selectedIds.has(String(option.id || "")));
     if (!selectedIds.size || selectedSections.length !== selectedIds.size) {
       throw new Error(`Select valid priced Sunfilm sections for "${master.name}".`);

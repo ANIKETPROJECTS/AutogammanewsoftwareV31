@@ -1698,14 +1698,7 @@ export default function AddJobPage() {
   const [selectedAccessory, setSelectedAccessory] = useState("");
   const [accessoryQty, setAccessoryQty] = useState(1);
   const [accessoryWindowType, setAccessoryWindowType] = useState<"4window" | "6window" | "">("");
-  const [additionalSunfilmTotal, setAdditionalSunfilmTotal] = useState("");
   const [selectedSunfilmSectionIds, setSelectedSunfilmSectionIds] = useState<string[]>([]);
-  const sunfilmAccessoryCount = accessoryFields.filter((field: any) => {
-    const master = accessories.find((item) =>
-      String(item.id) === String(field.accessoryId || field.id || field._id || ""),
-    );
-    return isSunfilmCategory(field.category || master?.category);
-  }).length;
   const selectedAccessoryMaster = accessories.find((item) => String(item.id) === String(selectedAccessory));
   const selectedAccessoryIsSunfilm = Boolean(
     selectedAccessory && isSunfilmCategory(selectedAccessoryMaster?.category || selectedAccessoryCategory),
@@ -1713,10 +1706,7 @@ export default function AddJobPage() {
   const selectedAccessoryHasSectionPricing = Boolean(
     selectedAccessoryIsSunfilm && selectedAccessoryMaster?.sunfilmOptions?.length,
   );
-  const isAddingAdditionalSunfilm =
-    selectedAccessoryIsSunfilm && !selectedAccessoryHasSectionPricing && sunfilmAccessoryCount > 0;
   useEffect(() => {
-    setAdditionalSunfilmTotal("");
     setSelectedSunfilmSectionIds([]);
   }, [selectedAccessory]);
   const assignedPpfTechnicianIds = Array.from(new Set(
@@ -2283,7 +2273,8 @@ export default function AddJobPage() {
   };
 
   const getSelectedAccessoryUnitPrice = (a: typeof accessories[number]) => {
-    if (isSunfilmCategory(a.category) && a.sunfilmOptions?.length) {
+    if (isSunfilmCategory(a.category)) {
+      if (!a.sunfilmOptions?.length) return 0;
       const selectedOptions = a.sunfilmOptions.filter((option) =>
         selectedSunfilmSectionIds.includes(option.id),
       );
@@ -2297,11 +2288,18 @@ export default function AddJobPage() {
     if (a) {
       const isSunfilmAccessory = isSunfilmCategory(a.category || selectedAccessoryCategory);
       const hasSectionPricing = isSunfilmAccessory && Boolean(a.sunfilmOptions?.length);
-      const addingAdditionalSunfilm = isSunfilmAccessory && !hasSectionPricing && sunfilmAccessoryCount > 0;
-      const enteredSunfilmTotal = Number(additionalSunfilmTotal);
       const selectedSections = hasSectionPricing
         ? (a.sunfilmOptions || []).filter((option) => selectedSunfilmSectionIds.includes(option.id))
         : [];
+
+      if (isSunfilmAccessory && !hasSectionPricing) {
+        toast({
+          title: "Sunfilm area prices are not set",
+          description: "Open Masters → Accessories, add this Sunfilm product’s area prices, then select it again.",
+          variant: "destructive",
+        });
+        return;
+      }
 
       if (hasSectionPricing && selectedSections.length === 0) {
         toast({
@@ -2323,24 +2321,10 @@ export default function AddJobPage() {
         return;
       }
 
-      if (a.hasDualPricing && !hasSectionPricing && !accessoryWindowType) {
+      if (!isSunfilmAccessory && a.hasDualPricing && !accessoryWindowType) {
         toast({
           title: "Select Window Type",
           description: "Please select 4 Window or 6 Window pricing for this accessory.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      if (
-        addingAdditionalSunfilm &&
-        (!additionalSunfilmTotal.trim() ||
-          !Number.isFinite(enteredSunfilmTotal) ||
-          enteredSunfilmTotal < 0)
-      ) {
-        toast({
-          title: "Custom Sunfilm amount required",
-          description: "Enter the total charge for this additional Sunfilm before adding it.",
           variant: "destructive",
         });
         return;
@@ -2371,10 +2355,10 @@ export default function AddJobPage() {
 
        const shortage = Math.max(0, accessoryQty - Math.max(0, effectiveAvailable));
 
-      const effectivePrice = hasSectionPricing
+      const effectivePrice = isSunfilmAccessory
         ? sunfilmSectionsTotal(selectedSections)
         : getEffectiveAccessoryPrice(a);
-      const windowLabel = !hasSectionPricing && a.hasDualPricing && accessoryWindowType
+      const windowLabel = !isSunfilmAccessory && a.hasDualPricing && accessoryWindowType
         ? ` (${accessoryWindowType === "4window" ? "4 Window" : "6 Window"})`
         : "";
       const sectionNames = selectedSections.map((section) => section.name);
@@ -2392,16 +2376,15 @@ export default function AddJobPage() {
         };
         form.setValue("accessories", currentAccessories);
       } else {
-        const customTotalPrice = addingAdditionalSunfilm ? enteredSunfilmTotal : undefined;
         const quantity = Math.max(1, Number(accessoryQty) || 1);
         appendAccessory({ 
           accessoryId: a.id!, 
           id: a.id!,
           name: `${a.name}${windowLabel}${sunfilmSectionLabel}`,
           category: a.category,
-          price: customTotalPrice === undefined ? effectivePrice : customTotalPrice / quantity,
+          price: effectivePrice,
           quantity,
-          customTotalPrice,
+          customTotalPrice: undefined,
           sunfilmSections: selectedSections.length ? selectedSections : undefined,
           hsnCode: accessoryHsn || ""
         } as any);
@@ -2416,7 +2399,6 @@ export default function AddJobPage() {
       setAccessoryQty(1);
       setAccessoryHsn("");
       setAccessoryWindowType("");
-      setAdditionalSunfilmTotal("");
       setSelectedSunfilmSectionIds([]);
     }
   };
@@ -4414,45 +4396,53 @@ export default function AddJobPage() {
                             />
                           </div>
                           {accessorySearch.trim() && (
-                            <div className="space-y-2 p-2 bg-slate-50 rounded-md border border-slate-200">
-                              <p className="text-[10px] font-bold text-muted-foreground uppercase">Add New Accessory</p>
-                              <div className="flex gap-2">
-                                <Input 
-                                  type="number" 
-                                  placeholder="Price" 
-                                  value={newAccessoryPrice}
-                                  onChange={(e) => setNewAccessoryPrice(e.target.value)}
-                                  className="h-8 text-xs"
-                                  onKeyDown={(e) => e.stopPropagation()}
-                                />
-                                <Button 
-                                  size="sm"
-                                  className="h-8 bg-red-600 text-white text-xs px-2 whitespace-nowrap"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (accessorySearch.trim()) {
-                                      createAccessoryMutation.mutate({
-                                        category: selectedAccessoryCategory,
-                                        name: accessorySearch.trim(),
-                                        price: Number(newAccessoryPrice || 0),
-                                        quantity: 100
-                                      });
-                                      setNewAccessoryPrice("");
-                                      setAccessorySearch("");
-                                    }
-                                  }}
-                                >
-                                  Save
-                                </Button>
+                            isSunfilmCategory(selectedAccessoryCategory) ? (
+                              <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                                Add Sunfilm products and their area prices in Masters before using them on a job card.
+                              </p>
+                            ) : (
+                              <div className="space-y-2 p-2 bg-slate-50 rounded-md border border-slate-200">
+                                <p className="text-[10px] font-bold text-muted-foreground uppercase">Add New Accessory</p>
+                                <div className="flex gap-2">
+                                  <Input
+                                    type="number"
+                                    placeholder="Price"
+                                    value={newAccessoryPrice}
+                                    onChange={(e) => setNewAccessoryPrice(e.target.value)}
+                                    className="h-8 text-xs"
+                                    onKeyDown={(e) => e.stopPropagation()}
+                                  />
+                                  <Button
+                                    size="sm"
+                                    className="h-8 bg-red-600 text-white text-xs px-2 whitespace-nowrap"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (accessorySearch.trim()) {
+                                        createAccessoryMutation.mutate({
+                                          category: selectedAccessoryCategory,
+                                          name: accessorySearch.trim(),
+                                          price: Number(newAccessoryPrice || 0),
+                                          quantity: 100
+                                        });
+                                        setNewAccessoryPrice("");
+                                        setAccessorySearch("");
+                                      }
+                                    }}
+                                  >
+                                    Save
+                                  </Button>
+                                </div>
                               </div>
-                            </div>
+                            )
                           )}
                         </div>
                         <div className="max-h-[200px] overflow-y-auto">
                           {filteredAccessories.map(a => (
                             <SelectItem key={a.id} value={a.id!}>
-                              {a.name} ({isSunfilmCategory(a.category) && a.sunfilmOptions?.length
-                                ? `${a.sunfilmOptions.length} priced sections`
+                              {a.name} ({isSunfilmCategory(a.category)
+                                ? a.sunfilmOptions?.length
+                                  ? `${a.sunfilmOptions.length} priced areas`
+                                  : "set area prices in Masters"
                                 : `₹${a.price}`})
                             </SelectItem>
                           ))}
@@ -4471,12 +4461,16 @@ export default function AddJobPage() {
                     />
                   </div>
                   <div className="md:col-span-2 space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Price</label>
+                    <label className="text-xs font-bold text-muted-foreground uppercase">
+                      {selectedAccessoryIsSunfilm ? "Selected area price" : "Price"}
+                    </label>
                     <div className="h-11 flex items-center px-3 border rounded-md bg-slate-50 font-medium text-slate-700">
-                      ₹{selectedAccessory ? (() => {
+                      {selectedAccessory ? (() => {
                         const a = accessories.find(acc => acc.id === selectedAccessory);
-                        return a ? getSelectedAccessoryUnitPrice(a) * accessoryQty : 0;
-                      })() : 0}
+                        if (!a) return "₹0";
+                        if (isSunfilmCategory(a.category) && !a.sunfilmOptions?.length) return "Set prices in Masters";
+                        return `₹${(getSelectedAccessoryUnitPrice(a) * accessoryQty).toLocaleString("en-IN")}`;
+                      })() : "₹0"}
                     </div>
                   </div>
                   <div className="md:col-span-2">
@@ -4488,7 +4482,7 @@ export default function AddJobPage() {
                 {/* Window type selector for dual pricing accessories */}
                 {(() => {
                   const a = selectedAccessory ? accessories.find(acc => acc.id === selectedAccessory) : null;
-                  if (!a || !a.hasDualPricing || (isSunfilmCategory(a.category) && a.sunfilmOptions?.length)) return null;
+                  if (!a || !a.hasDualPricing || isSunfilmCategory(a.category)) return null;
                   return (
                     <div className="flex items-center gap-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                       <span className="text-xs font-bold text-amber-700 uppercase whitespace-nowrap">Window Type *</span>
@@ -4565,28 +4559,6 @@ export default function AddJobPage() {
                           ),
                         ).toLocaleString("en-IN")}
                       </span>
-                    </div>
-                  </div>
-                )}
-                {isAddingAdditionalSunfilm && (
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-                    <div className="md:col-span-5 space-y-1.5">
-                      <label className="text-xs font-bold text-muted-foreground uppercase" htmlFor="additional-sunfilm-total">
-                        Custom total for this additional Sunfilm (₹)
-                      </label>
-                      <Input
-                        id="additional-sunfilm-total"
-                        data-testid="input-additional-sunfilm-total"
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={additionalSunfilmTotal}
-                        onChange={(event) => setAdditionalSunfilmTotal(event.target.value)}
-                        placeholder="Enter total charge"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        The first Sunfilm uses its selected price. This total overrides the next selection’s price; quantity still controls stock.
-                      </p>
                     </div>
                   </div>
                 )}

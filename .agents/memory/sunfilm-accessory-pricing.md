@@ -3,10 +3,8 @@ name: Sunfilm accessory pricing
 description: Pricing and inventory behavior for multiple Sunfilm selections on one job card.
 ---
 
-When a Sunfilm accessory has configured section options, job cards use the saved price for each selected section and add the selected section prices together. Front, Back, and All must not be combined with smaller sections they cover. Save selected section labels and prices with the job so invoices show the areas and later master-price changes do not rewrite past work.
+Sunfilm accessories must have at least one named, priced area configured in Masters. Job cards require one or more selected areas and add their saved prices; there is no Sunfilm sale-price, 4/6-window, or manually entered additional total. Front, Back, and All cannot overlap with smaller covered areas. Saved jobs retain section and price snapshots, while inventory still follows quantity.
 
-Sunfilm accessories without section options retain the earlier behavior: the first selection uses its configured window/package price, and later selections use a manually entered total. Inventory quantity remains separate from the charge in both modes.
+**Why:** The owner wants Sunfilm priced only by selectable vehicle areas, with area names and prices managed in Masters.
 
-**Why:** The owner now prices Sunfilm by named vehicle areas, while existing accessories and job cards still rely on the earlier package/custom-total behavior.
-
-**How to apply:** Configure named section prices per Sunfilm accessory in Masters. Use the saved sections for new job-card prices and invoice descriptions, preserve their historical snapshots when editing, and keep stock deductions tied to quantity.
+**How to apply:** Configure each Sunfilm accessory’s named areas and prices in Masters. Use those sections for new job cards and invoice descriptions, preserve snapshots when editing, and leave non-Sunfilm sale/window pricing unchanged.

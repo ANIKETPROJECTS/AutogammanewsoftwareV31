@@ -786,8 +786,25 @@ export default function MastersPage() {
                         )}
                       </div>
                       <div className="flex flex-col text-right">
-                        <span className="text-[10px] uppercase text-muted-foreground">Sale Price</span>
-                        <span className="font-bold text-xl text-primary">₹{accessory.price}</span>
+                        {accessory.category.trim().toLowerCase().replace(/[\s_-]+/g, "") === "sunfilm" ? (
+                          <>
+                            <span className="text-[10px] uppercase text-muted-foreground">Sunfilm area prices</span>
+                            {accessory.sunfilmOptions?.length ? (
+                              accessory.sunfilmOptions.map((option) => (
+                                <span key={option.id} className="text-xs font-semibold text-primary">
+                                  {option.name}: ₹{Number(option.price).toLocaleString("en-IN")}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-sm font-medium text-amber-700">Area prices not set</span>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[10px] uppercase text-muted-foreground">Sale Price</span>
+                            <span className="font-bold text-xl text-primary">₹{accessory.price}</span>
+                          </>
+                        )}
                       </div>
                     </div>
                     {Number(accessory.lastPurchaseCost || 0) > 0 && (
@@ -796,7 +813,7 @@ export default function MastersPage() {
                         <span className="font-semibold text-foreground">₹{accessory.lastPurchaseCost}</span>
                       </div>
                     )}
-                    {(accessory as any).hasDualPricing && (
+                    {accessory.category.trim().toLowerCase().replace(/[\s_-]+/g, "") !== "sunfilm" && (accessory as any).hasDualPricing && (
                       <div className="mt-3 pt-3 border-t grid grid-cols-2 gap-2">
                         <div className="bg-slate-50 rounded p-2 text-center">
                           <div className="text-[10px] uppercase text-muted-foreground font-medium">4 Window</div>
@@ -1736,7 +1753,9 @@ function AddAccessoryForm({
   const [sunfilmOptions, setSunfilmOptions] = useState(() =>
     (initialData?.sunfilmOptions || []).map((option, index) => ({
       id: option.id || `sunfilm-section-${index}-${Date.now()}`,
-      name: option.name,
+      name: option.coverage === "custom" && /^custom area(?: \d+)?$/i.test(option.name)
+        ? ""
+        : option.name,
       coverage: option.coverage,
       price: String(option.price),
     })),
@@ -1781,12 +1800,11 @@ function AddAccessoryForm({
         !current.some((option) => option.coverage === value),
       );
       const coverage: SunfilmCoverage = coverageOption?.value || "custom";
-      const customCount = current.filter((option) => option.coverage === "custom").length;
       return [
         ...current,
         {
           id: `sunfilm-section-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          name: coverageOption?.label || `Custom area ${customCount + 1}`,
+          name: coverage === "custom" ? "" : coverageOption?.label || "",
           coverage,
           price: "",
         },
@@ -1795,6 +1813,15 @@ function AddAccessoryForm({
   };
 
   const saveAccessory = () => {
+    if (isSunfilmCategory && sunfilmOptions.length === 0) {
+      toast({
+        title: "Add Sunfilm section prices",
+        description: "Add at least one named area and its price before saving this Sunfilm accessory.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     if (
       isSunfilmCategory &&
       sunfilmOptions.some((option) =>
@@ -1839,11 +1866,13 @@ function AddAccessoryForm({
       category,
       name,
       quantity: parseInt(quantity) || 0,
-      price: parseFloat(price) || 0,
+      price: isSunfilmCategory
+        ? Number(initialData?.price) || 0
+        : parseFloat(price) || 0,
       hsnCode,
-      hasDualPricing,
-      price4Window: hasDualPricing ? (parseFloat(price4Window) || 0) : 0,
-      price6Window: hasDualPricing ? (parseFloat(price6Window) || 0) : 0,
+      hasDualPricing: isSunfilmCategory ? false : hasDualPricing,
+      price4Window: !isSunfilmCategory && hasDualPricing ? (parseFloat(price4Window) || 0) : 0,
+      price6Window: !isSunfilmCategory && hasDualPricing ? (parseFloat(price6Window) || 0) : 0,
       sunfilmOptions: configuredSunfilmOptions,
     });
   };
@@ -1897,7 +1926,7 @@ function AddAccessoryForm({
              </p>
            )}
         </div>
-        <div className="space-y-2">
+        {!isSunfilmCategory && <div className="space-y-2">
           <Label>Sale Price (₹)</Label>
           <Input 
             type="number" 
@@ -1905,7 +1934,7 @@ function AddAccessoryForm({
             value={price} 
             onChange={(e) => setPrice(e.target.value)} 
           />
-        </div>
+        </div>}
       </div>
 
       {isSunfilmCategory && (
@@ -1915,7 +1944,7 @@ function AddAccessoryForm({
               <p className="text-sm font-semibold text-slate-800">Sunfilm section prices</p>
               <p className="mt-1 text-xs text-slate-600">
                 Add each area and its price. Staff can select multiple non-overlapping areas on a job card.
-                These prices take priority over the standard or window price.
+                Only the selected area prices are charged.
               </p>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={addSunfilmOption} className="shrink-0">
@@ -1924,7 +1953,7 @@ function AddAccessoryForm({
           </div>
           {sunfilmOptions.length === 0 && (
             <p className="rounded border border-dashed bg-white px-3 py-2 text-xs text-slate-500">
-              No section prices set. The existing accessory price behavior will be used.
+              Add at least one area and price before saving this Sunfilm product.
             </p>
           )}
           <div className="space-y-2">
@@ -1935,15 +1964,17 @@ function AddAccessoryForm({
                   <Select
                     value={option.coverage}
                     onValueChange={(value: SunfilmCoverage) => {
-                      const defaultName = SUNFILM_COVERAGE_OPTIONS.find((item) => item.value === value)?.label || "Custom area";
+                      const defaultName = SUNFILM_COVERAGE_OPTIONS.find((item) => item.value === value)?.label || "";
                       setSunfilmOptions((current) => current.map((item, itemIndex) =>
                         itemIndex === index
                           ? {
                               ...item,
                               coverage: value,
-                              name: !item.name || SUNFILM_COVERAGE_OPTIONS.some((coverage) => coverage.label === item.name)
-                                ? defaultName
-                                : item.name,
+                              name: value === "custom"
+                                ? (item.coverage === "custom" ? item.name : "")
+                                : (!item.name || SUNFILM_COVERAGE_OPTIONS.some((coverage) => coverage.label === item.name)
+                                  ? defaultName
+                                  : item.name),
                             }
                           : item,
                       ));
@@ -1964,7 +1995,7 @@ function AddAccessoryForm({
                     onChange={(event) => setSunfilmOptions((current) => current.map((item, itemIndex) =>
                       itemIndex === index ? { ...item, name: event.target.value } : item,
                     ))}
-                    placeholder="e.g. Front Left"
+                    placeholder={option.coverage === "custom" ? "Enter area name" : "e.g. Front Left"}
                     className="h-9"
                   />
                 </div>
@@ -1998,8 +2029,8 @@ function AddAccessoryForm({
         </div>
       )}
 
-      {/* Dual Window Pricing Toggle */}
-      <div className="flex items-center gap-3 p-3 border rounded-lg bg-slate-50">
+      {/* Window Pricing is available only for non-Sunfilm accessories. */}
+      {!isSunfilmCategory && <div className="flex items-center gap-3 p-3 border rounded-lg bg-slate-50">
         <input
           type="checkbox"
           id="hasDualPricing"
@@ -2010,9 +2041,9 @@ function AddAccessoryForm({
         <label htmlFor="hasDualPricing" className="text-sm font-medium cursor-pointer select-none">
           Enable Window-based Pricing (4 Window / 6 Window)
         </label>
-      </div>
+      </div>}
 
-      {hasDualPricing && (
+      {!isSunfilmCategory && hasDualPricing && (
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label>4 Window Price (₹)</Label>
