@@ -12,6 +12,16 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
+import {
+  parseSunfilmSectionDrafts,
+  SunfilmSectionPricingEditor,
+  toSunfilmSectionDrafts,
+  type SunfilmSectionDraft,
+} from "@/components/sunfilm-section-pricing-editor";
+
+function isSunfilmAccessoryCategory(category?: string | null) {
+  return String(category || "").trim().toLowerCase().replace(/[\s_-]+/g, "") === "sunfilm";
+}
 
 export default function AccessoryCategoryDetail() {
   const { toast } = useToast();
@@ -29,7 +39,10 @@ export default function AccessoryCategoryDetail() {
   const [editAccessoryName, setEditAccessoryName] = useState("");
   const [editAccessoryQuantity, setEditAccessoryQuantity] = useState("");
   const [editAccessoryPrice, setEditAccessoryPrice] = useState("");
+  const [newSunfilmOptions, setNewSunfilmOptions] = useState<SunfilmSectionDraft[]>([]);
+  const [editSunfilmOptions, setEditSunfilmOptions] = useState<SunfilmSectionDraft[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<{ description: string; onConfirm: () => void } | null>(null);
+  const selectedCategoryIsSunfilm = isSunfilmAccessoryCategory(selectedCategory?.name);
 
   const { data: categories = [] } = useQuery<AccessoryCategory[]>({
     queryKey: [api.masters.accessories.categories.list.path],
@@ -74,6 +87,7 @@ export default function AccessoryCategoryDetail() {
       setNewAccessoryName("");
       setNewAccessoryQuantity("");
       setNewAccessoryPrice("");
+      setNewSunfilmOptions([]);
       toast({ title: "Success", description: "Accessory item added successfully" });
     },
   });
@@ -84,6 +98,7 @@ export default function AccessoryCategoryDetail() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.masters.accessories.list.path] });
       setEditingAccessoryId(null);
+      setEditSunfilmOptions([]);
       toast({ title: "Success", description: "Accessory updated successfully" });
     },
   });
@@ -95,6 +110,57 @@ export default function AccessoryCategoryDetail() {
       toast({ title: "Success", description: "Accessory deleted successfully" });
     },
   });
+
+  const handleCreateAccessory = () => {
+    if (!selectedCategory) return;
+    const isSunfilm = isSunfilmAccessoryCategory(selectedCategory.name);
+    const parsedSections = isSunfilm
+      ? parseSunfilmSectionDrafts(newSunfilmOptions)
+      : { sections: [] };
+    if (parsedSections.error) {
+      toast({ title: "Sunfilm area prices need attention", description: parsedSections.error, variant: "destructive" });
+      return;
+    }
+
+    createAccessoryMutation.mutate({
+      category: selectedCategory.name,
+      name: newAccessoryName.trim(),
+      quantity: Number(newAccessoryQuantity) || 0,
+      price: isSunfilm ? 0 : Number(newAccessoryPrice) || 0,
+      ...(isSunfilm ? {
+        hasDualPricing: false,
+        price4Window: 0,
+        price6Window: 0,
+        sunfilmOptions: parsedSections.sections,
+      } : {}),
+    });
+  };
+
+  const handleUpdateAccessory = (accessory: AccessoryMaster) => {
+    const isSunfilm = isSunfilmAccessoryCategory(accessory.category);
+    const parsedSections = isSunfilm
+      ? parseSunfilmSectionDrafts(editSunfilmOptions)
+      : { sections: [] };
+    if (parsedSections.error) {
+      toast({ title: "Sunfilm area prices need attention", description: parsedSections.error, variant: "destructive" });
+      return;
+    }
+
+    updateAccessoryMutation.mutate({
+      id: accessory.id!,
+      data: {
+        name: editAccessoryName.trim(),
+        quantity: Number(editAccessoryQuantity) || 0,
+        price: isSunfilm ? Number(accessory.price) || 0 : Number(editAccessoryPrice) || 0,
+        ...(isSunfilm ? {
+          hasDualPricing: false,
+          price4Window: 0,
+          price6Window: 0,
+          sunfilmOptions: parsedSections.sections,
+        } : {}),
+      },
+    });
+  };
 
   return (
     <Layout>
@@ -226,7 +292,7 @@ export default function AccessoryCategoryDetail() {
             <CardContent className="space-y-4">
               {selectedCategory ? (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <div className={`grid grid-cols-1 gap-2 ${selectedCategoryIsSunfilm ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}>
                     <div className="sm:col-span-2">
                       <Input 
                         placeholder="Name" 
@@ -242,26 +308,25 @@ export default function AccessoryCategoryDetail() {
                       onChange={(e) => setNewAccessoryQuantity(e.target.value)}
                       data-testid="input-new-accessory-qty"
                     />
-                    <Input 
+                    {!selectedCategoryIsSunfilm && <Input
                       placeholder="Price" 
                       type="number"
                       value={newAccessoryPrice}
                       onChange={(e) => setNewAccessoryPrice(e.target.value)}
                       data-testid="input-new-accessory-price"
-                    />
-                    <div className="sm:col-span-4 flex justify-end">
+                    />}
+                  </div>
+                  {selectedCategoryIsSunfilm && (
+                    <SunfilmSectionPricingEditor sections={newSunfilmOptions} onChange={setNewSunfilmOptions} />
+                  )}
+                  <div className="flex justify-end">
                       <Button 
-                        onClick={() => createAccessoryMutation.mutate({
-                          category: selectedCategory.name,
-                          name: newAccessoryName,
-                          quantity: Number(newAccessoryQuantity) || 0,
-                          price: Number(newAccessoryPrice) || 0
-                        })}
+                        onClick={handleCreateAccessory}
+                        disabled={createAccessoryMutation.isPending}
                         data-testid="button-add-accessory"
                       >
                         Add Item
                       </Button>
-                    </div>
                   </div>
                   <div className="space-y-2">
                     {accessories
@@ -270,7 +335,7 @@ export default function AccessoryCategoryDetail() {
                         <div key={acc.id} className="p-3 border rounded-md" data-testid={`accessory-item-${acc.id}`}>
                           {editingAccessoryId === acc.id ? (
                             <div className="space-y-2">
-                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                              <div className={`grid grid-cols-1 gap-2 ${isSunfilmAccessoryCategory(acc.category) ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}>
                                 <div className="sm:col-span-2">
                                   <Input 
                                     placeholder="Name"
@@ -286,36 +351,36 @@ export default function AccessoryCategoryDetail() {
                                   onChange={(e) => setEditAccessoryQuantity(e.target.value)}
                                   data-testid="input-edit-accessory-qty"
                                 />
-                                <Input 
+                                {!isSunfilmAccessoryCategory(acc.category) && <Input
                                   type="number"
                                   placeholder="Price"
                                   value={editAccessoryPrice}
                                   onChange={(e) => setEditAccessoryPrice(e.target.value)}
                                   data-testid="input-edit-accessory-price"
-                                />
+                                />}
                               </div>
+                              {isSunfilmAccessoryCategory(acc.category) && (
+                                <SunfilmSectionPricingEditor sections={editSunfilmOptions} onChange={setEditSunfilmOptions} />
+                              )}
                               <div className="flex justify-end gap-1">
                                 <Button 
                                   size="sm" 
                                   variant="ghost" 
                                   className="h-8 w-8"
-                                  onClick={() => updateAccessoryMutation.mutate({ 
-                                    id: acc.id!, 
-                                    data: { 
-                                      name: editAccessoryName,
-                                      quantity: Number(editAccessoryQuantity) || 0,
-                                      price: Number(editAccessoryPrice) || 0
-                                    } 
-                                  })}
+                                  onClick={() => handleUpdateAccessory(acc)}
+                                  disabled={updateAccessoryMutation.isPending}
                                   data-testid="button-confirm-edit-accessory"
                                 >
                                   <Check className="h-4 w-4" />
                                 </Button>
-                                <Button 
+                                <Button
                                   size="sm" 
                                   variant="ghost" 
                                   className="h-8 w-8"
-                                  onClick={() => setEditingAccessoryId(null)}
+                                  onClick={() => {
+                                    setEditingAccessoryId(null);
+                                    setEditSunfilmOptions([]);
+                                  }}
                                   data-testid="button-cancel-edit-accessory"
                                 >
                                   <X className="h-4 w-4" />
@@ -324,10 +389,20 @@ export default function AccessoryCategoryDetail() {
                             </div>
                           ) : (
                             <div className="flex items-center justify-between">
-                              <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div className={`flex-1 grid grid-cols-1 gap-2 ${isSunfilmAccessoryCategory(acc.category) ? "sm:grid-cols-[1fr_auto]" : "sm:grid-cols-3"}`}>
                                 <span className="font-medium truncate" data-testid={`text-accessory-name-${acc.id}`}>{acc.name}</span>
                                 <span className="text-sm text-muted-foreground" data-testid={`text-accessory-qty-${acc.id}`}>Qty: {acc.quantity}</span>
-                                <span className="text-sm text-muted-foreground text-primary font-bold" data-testid={`text-accessory-price-${acc.id}`}>₹{acc.price}</span>
+                                {isSunfilmAccessoryCategory(acc.category) ? (
+                                  <div className="sm:col-span-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold text-primary" data-testid={`text-accessory-price-${acc.id}`}>
+                                    {acc.sunfilmOptions?.length
+                                      ? acc.sunfilmOptions.map((section) => (
+                                          <span key={section.id}>{section.name}: ₹{Number(section.price).toLocaleString("en-IN")}</span>
+                                        ))
+                                      : <span className="text-amber-700">Area prices not set</span>}
+                                  </div>
+                                ) : (
+                                  <span className="text-sm text-muted-foreground text-primary font-bold" data-testid={`text-accessory-price-${acc.id}`}>₹{acc.price}</span>
+                                )}
                               </div>
                               <div className="flex items-center gap-1">
                                 <Button 
@@ -339,6 +414,7 @@ export default function AccessoryCategoryDetail() {
                                     setEditAccessoryName(acc.name);
                                     setEditAccessoryQuantity(acc.quantity.toString());
                                     setEditAccessoryPrice(acc.price.toString());
+                                    setEditSunfilmOptions(toSunfilmSectionDrafts(acc.sunfilmOptions || []));
                                   }}
                                   data-testid={`button-edit-accessory-${acc.id}`}
                                 >
