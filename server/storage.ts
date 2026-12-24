@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { getVendorPurchaseSubtotal, getVendorSellingTotal } from "@shared/vendor-purchase-pricing";
 import { normalizeInvoicePayments } from "@shared/invoice-payment-normalization";
 import { normalizePaymentMethod } from "@shared/payment-methods";
+import { sunfilmSectionsConflict, sunfilmSectionsTotal } from "@shared/sunfilm-pricing";
 import { 
   User, 
   InsertUser, 
@@ -127,9 +128,103 @@ const accessoryMasterSchema = new mongoose.Schema({
   hasDualPricing: { type: Boolean, default: false },
   price4Window: { type: Number, default: 0 },
   price6Window: { type: Number, default: 0 },
+  sunfilmOptions: [{
+    id: String,
+    name: String,
+    price: Number,
+    coverage: String,
+  }],
 });
 
 export const AccessoryMasterModel = mongoose.model("AccessoryMaster", accessoryMasterSchema);
+
+function isSunfilmAccessoryCategory(value: unknown): boolean {
+  return String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, "") === "sunfilm";
+}
+
+function accessoryIdForJobLine(accessory: any): string {
+  return String(accessory?.accessoryId || accessory?.id || accessory?._id || "");
+}
+
+function sameSunfilmSelection(first: any[] = [], second: any[] = []): boolean {
+  const firstIds = first.map((section) => String(section.id || section._id || "")).sort();
+  const secondIds = second.map((section) => String(section.id || section._id || "")).sort();
+  return firstIds.length > 0 &&
+    firstIds.length === secondIds.length &&
+    firstIds.every((id, index) => id === secondIds[index]);
+}
+
+async function priceConfiguredSunfilmLines(
+  accessories: any[] | undefined,
+  previousAccessories: any[] = [],
+): Promise<any[] | undefined> {
+  if (!accessories) return accessories;
+  const matchedPrevious = new Set<number>();
+
+  return Promise.all(accessories.map(async (line) => {
+    const accessoryId = accessoryIdForJobLine(line);
+    if (!accessoryId || !mongoose.Types.ObjectId.isValid(accessoryId)) return line;
+    const master = await AccessoryMasterModel.findById(accessoryId);
+    if (!master || !isSunfilmAccessoryCategory(master.category) || !(master as any).sunfilmOptions?.length) {
+      return line;
+    }
+
+    const previousIndex = previousAccessories.findIndex((previous, index) =>
+      !matchedPrevious.has(index) &&
+      accessoryIdForJobLine(previous) === accessoryId &&
+      (line.sunfilmSections?.length
+        ? sameSunfilmSelection(previous.sunfilmSections || [], line.sunfilmSections)
+        : true),
+    );
+    const previous = previousIndex >= 0 ? previousAccessories[previousIndex] : undefined;
+    if (previousIndex >= 0) matchedPrevious.add(previousIndex);
+
+    // Preserve old jobs and existing price snapshots when a saved job is edited.
+    if (previous && !(line.sunfilmSections || []).length) {
+      return {
+        ...line,
+        price: Number(previous.price) || 0,
+        customTotalPrice: previous.customTotalPrice,
+        sunfilmSections: previous.sunfilmSections || [],
+      };
+    }
+    if (previous && sameSunfilmSelection(previous.sunfilmSections || [], line.sunfilmSections || [])) {
+      return {
+        ...line,
+        name: previous.name,
+        price: Number(previous.price) || 0,
+        customTotalPrice: previous.customTotalPrice,
+        sunfilmSections: previous.sunfilmSections,
+      };
+    }
+
+    const selectedIds = new Set((line.sunfilmSections || []).map((section: any) => String(section.id || "")));
+    const configuredOptions = (master as any).sunfilmOptions as any[];
+    const selectedSections = configuredOptions.filter((option) => selectedIds.has(String(option.id || "")));
+    if (!selectedIds.size || selectedSections.length !== selectedIds.size) {
+      throw new Error(`Select valid priced Sunfilm sections for "${master.name}".`);
+    }
+    if (selectedSections.some((section, index) =>
+      sunfilmSectionsConflict(selectedSections.slice(0, index), section),
+    )) {
+      throw new Error(`Sunfilm sections for "${master.name}" overlap. Choose either a combined area or its smaller sections.`);
+    }
+
+    const sectionSnapshots = selectedSections.map((section) => ({
+      id: String(section.id || ""),
+      name: String(section.name || ""),
+      price: Number(section.price) || 0,
+      coverage: section.coverage || "custom",
+    }));
+    return {
+      ...line,
+      name: `${master.name} — ${sectionSnapshots.map((section) => section.name).join(", ")}`,
+      price: sunfilmSectionsTotal(sectionSnapshots),
+      customTotalPrice: undefined,
+      sunfilmSections: sectionSnapshots,
+    };
+  }));
+}
 
 function applyAccessoryInventoryDelta(
   currentQuantity: number,
@@ -612,7 +707,18 @@ const jobCardMongoSchema = new mongoose.Schema({
   vin: { type: String },
   services: [{ id: String, serviceId: String, name: String, price: Number, technician: String, warranty: { type: String, default: "" }, business: { type: String, default: "Auto Gamma" }, hsnCode: { type: String, default: "" } }],
   ppfs: [{ id: String, ppfId: String, name: String, price: Number, standardPrice: Number, customTotalPrice: Number, wearAndTearFree: { type: Boolean, default: false }, technician: String, technicianId: String, rollId: String, rollName: String, rollUsed: Number, rollsUsed: [{ rollId: String, rollName: String, rollUsed: Number }], warranty: String, business: { type: String, default: "Auto Gamma" }, hsnCode: { type: String, default: "" } }],
-  accessories: [{ id: String, accessoryId: String, name: String, category: String, price: Number, quantity: Number, customTotalPrice: Number, business: { type: String, default: "Auto Gamma" }, hsnCode: { type: String, default: "" } }],
+  accessories: [{
+    id: String,
+    accessoryId: String,
+    name: String,
+    category: String,
+    price: Number,
+    quantity: Number,
+    customTotalPrice: Number,
+    sunfilmSections: [{ id: String, name: String, price: Number, coverage: String }],
+    business: { type: String, default: "Auto Gamma" },
+    hsnCode: { type: String, default: "" },
+  }],
   paintingDenting: [{ id: String, panel: String, workType: String, price: Number, business: { type: String, default: "Auto Gamma" } }],
   complimentaryItems: [{ id: String, name: String, business: { type: String, enum: ["Auto Gamma", "AGNX"], default: "Auto Gamma" } }],
   laborCharge: { type: Number, default: 0 },
@@ -1370,6 +1476,12 @@ export class MongoStorage implements IStorage {
       hasDualPricing: (a as any).hasDualPricing || false,
       price4Window: (a as any).price4Window || 0,
       price6Window: (a as any).price6Window || 0,
+      sunfilmOptions: ((a as any).sunfilmOptions || []).map((option: any) => ({
+        id: String(option.id || option._id || ""),
+        name: String(option.name || ""),
+        price: Number(option.price) || 0,
+        coverage: option.coverage || "custom",
+      })),
     }));
   }
 
@@ -1393,6 +1505,12 @@ export class MongoStorage implements IStorage {
       hasDualPricing: (a as any).hasDualPricing || false,
       price4Window: (a as any).price4Window || 0,
       price6Window: (a as any).price6Window || 0,
+      sunfilmOptions: ((a as any).sunfilmOptions || []).map((option: any) => ({
+        id: String(option.id || option._id || ""),
+        name: String(option.name || ""),
+        price: Number(option.price) || 0,
+        coverage: option.coverage || "custom",
+      })),
     };
   }
 
@@ -1436,6 +1554,12 @@ export class MongoStorage implements IStorage {
       hasDualPricing: (a as any).hasDualPricing || false,
       price4Window: (a as any).price4Window || 0,
       price6Window: (a as any).price6Window || 0,
+      sunfilmOptions: ((a as any).sunfilmOptions || []).map((option: any) => ({
+        id: String(option.id || option._id || ""),
+        name: String(option.name || ""),
+        price: Number(option.price) || 0,
+        coverage: option.coverage || "custom",
+      })),
     };
   }
 
@@ -1467,6 +1591,12 @@ export class MongoStorage implements IStorage {
       hasDualPricing: (accessory as any).hasDualPricing || false,
       price4Window: (accessory as any).price4Window || 0,
       price6Window: (accessory as any).price6Window || 0,
+      sunfilmOptions: ((accessory as any).sunfilmOptions || []).map((option: any) => ({
+        id: String(option.id || option._id || ""),
+        name: String(option.name || ""),
+        price: Number(option.price) || 0,
+        coverage: option.coverage || "custom",
+      })),
     };
   }
 
@@ -1498,6 +1628,12 @@ export class MongoStorage implements IStorage {
       hasDualPricing: (accessory as any).hasDualPricing || false,
       price4Window: (accessory as any).price4Window || 0,
       price6Window: (accessory as any).price6Window || 0,
+      sunfilmOptions: ((accessory as any).sunfilmOptions || []).map((option: any) => ({
+        id: String(option.id || option._id || ""),
+        name: String(option.name || ""),
+        price: Number(option.price) || 0,
+        coverage: option.coverage || "custom",
+      })),
     };
   }
 
@@ -1924,7 +2060,13 @@ export class MongoStorage implements IStorage {
         accessoryId: a.accessoryId || a.id || a._id?.toString(),
         name: a.name || a.accessoryName || "Unnamed Accessory",
         price: a.price || 0,
-        quantity: a.quantity || 1
+        quantity: a.quantity || 1,
+        sunfilmSections: (a.sunfilmSections || []).map((section: any) => ({
+          id: String(section.id || section._id || ""),
+          name: String(section.name || ""),
+          price: Number(section.price) || 0,
+          coverage: section.coverage || "custom",
+        })),
       })) || [],
       vehicleType: (j as any).vehicleType
     } as JobCard;
@@ -1955,7 +2097,13 @@ export class MongoStorage implements IStorage {
         accessoryId: a.accessoryId || a.id || a._id?.toString(),
         name: a.name || a.accessoryName || "Unnamed Accessory",
         price: a.price || 0,
-        quantity: a.quantity || 1
+        quantity: a.quantity || 1,
+        sunfilmSections: (a.sunfilmSections || []).map((section: any) => ({
+          id: String(section.id || section._id || ""),
+          name: String(section.name || ""),
+          price: Number(section.price) || 0,
+          coverage: section.coverage || "custom",
+        })),
       })) || [],
       vehicleType: (j as any).vehicleType
     })) as JobCard[];
@@ -2089,8 +2237,10 @@ export class MongoStorage implements IStorage {
       attempts++;
     }
 
+    const accessories = await priceConfiguredSunfilmLines(jobCard.accessories as any[] | undefined);
     const j = new JobCardModel({
       ...jobCard,
+      accessories,
       jobNo,
       date: jobCard.date || new Date().toISOString()
     });
@@ -2338,6 +2488,12 @@ export class MongoStorage implements IStorage {
   async updateJobCard(id: string, jobCard: Partial<JobCard>): Promise<JobCard | undefined> {
     const existingJob = await JobCardModel.findById(id);
     if (!existingJob) return undefined;
+    if (jobCard.accessories) {
+      jobCard.accessories = await priceConfiguredSunfilmLines(
+        jobCard.accessories as any[],
+        (existingJob as any).accessories || [],
+      ) as any;
+    }
 
     if (jobCard.status === "Completed" && existingJob.status !== "Completed") {
       jobCard.completedDate = getTodayInKolkataDate();

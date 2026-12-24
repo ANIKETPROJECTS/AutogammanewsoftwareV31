@@ -63,6 +63,7 @@ import { filterInquiries, paginateInquiries } from "@shared/inquiry-list";
 import { InquiryDateRangeFilter } from "@/components/ui/inquiry-date-range-filter";
 import { PrintableInvoice } from "@/pages/invoice";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
+import { sunfilmSectionsConflict, sunfilmSectionsTotal } from "@shared/sunfilm-pricing";
 import { calculatePpfCharge } from "@shared/ppf-pricing";
 import { buildQuotationDocuments, reconstructLegacyQuotationSourceData } from "@shared/quotation";
 import { getVehicleMakeOptions, getVehicleModelOptions } from "@/lib/vehicle-catalog";
@@ -1435,6 +1436,7 @@ export default function AddJobPage() {
               customTotalPrice: (a as any).customTotalPrice == null
                 ? undefined
                 : Number((a as any).customTotalPrice),
+              sunfilmSections: (a as any).sunfilmSections || undefined,
               hsnCode: (a as any).hsnCode || ""
             };
           }),
@@ -1697,6 +1699,7 @@ export default function AddJobPage() {
   const [accessoryQty, setAccessoryQty] = useState(1);
   const [accessoryWindowType, setAccessoryWindowType] = useState<"4window" | "6window" | "">("");
   const [additionalSunfilmTotal, setAdditionalSunfilmTotal] = useState("");
+  const [selectedSunfilmSectionIds, setSelectedSunfilmSectionIds] = useState<string[]>([]);
   const sunfilmAccessoryCount = accessoryFields.filter((field: any) => {
     const master = accessories.find((item) =>
       String(item.id) === String(field.accessoryId || field.id || field._id || ""),
@@ -1707,9 +1710,14 @@ export default function AddJobPage() {
   const selectedAccessoryIsSunfilm = Boolean(
     selectedAccessory && isSunfilmCategory(selectedAccessoryMaster?.category || selectedAccessoryCategory),
   );
-  const isAddingAdditionalSunfilm = selectedAccessoryIsSunfilm && sunfilmAccessoryCount > 0;
+  const selectedAccessoryHasSectionPricing = Boolean(
+    selectedAccessoryIsSunfilm && selectedAccessoryMaster?.sunfilmOptions?.length,
+  );
+  const isAddingAdditionalSunfilm =
+    selectedAccessoryIsSunfilm && !selectedAccessoryHasSectionPricing && sunfilmAccessoryCount > 0;
   useEffect(() => {
     setAdditionalSunfilmTotal("");
+    setSelectedSunfilmSectionIds([]);
   }, [selectedAccessory]);
   const assignedPpfTechnicianIds = Array.from(new Set(
     selectedPpfsForForm.map((ppf: any) => {
@@ -2274,14 +2282,48 @@ export default function AddJobPage() {
     return a.price;
   };
 
+  const getSelectedAccessoryUnitPrice = (a: typeof accessories[number]) => {
+    if (isSunfilmCategory(a.category) && a.sunfilmOptions?.length) {
+      const selectedOptions = a.sunfilmOptions.filter((option) =>
+        selectedSunfilmSectionIds.includes(option.id),
+      );
+      return sunfilmSectionsTotal(selectedOptions);
+    }
+    return getEffectiveAccessoryPrice(a);
+  };
+
   const handleAddAccessory = () => {
     const a = accessories.find(item => item.id === selectedAccessory);
     if (a) {
       const isSunfilmAccessory = isSunfilmCategory(a.category || selectedAccessoryCategory);
-      const addingAdditionalSunfilm = isSunfilmAccessory && sunfilmAccessoryCount > 0;
+      const hasSectionPricing = isSunfilmAccessory && Boolean(a.sunfilmOptions?.length);
+      const addingAdditionalSunfilm = isSunfilmAccessory && !hasSectionPricing && sunfilmAccessoryCount > 0;
       const enteredSunfilmTotal = Number(additionalSunfilmTotal);
+      const selectedSections = hasSectionPricing
+        ? (a.sunfilmOptions || []).filter((option) => selectedSunfilmSectionIds.includes(option.id))
+        : [];
 
-      if (a.hasDualPricing && !accessoryWindowType) {
+      if (hasSectionPricing && selectedSections.length === 0) {
+        toast({
+          title: "Select a Sunfilm section",
+          description: "Choose at least one priced area before adding this Sunfilm.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (hasSectionPricing && selectedSections.some((section, index) =>
+        sunfilmSectionsConflict(selectedSections.slice(0, index), section),
+      )) {
+        toast({
+          title: "Overlapping sections selected",
+          description: "Choose either Front or its left/right sections, either Back or its left/right sections, or All by itself.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (a.hasDualPricing && !hasSectionPricing && !accessoryWindowType) {
         toast({
           title: "Select Window Type",
           description: "Please select 4 Window or 6 Window pricing for this accessory.",
@@ -2329,10 +2371,14 @@ export default function AddJobPage() {
 
        const shortage = Math.max(0, accessoryQty - Math.max(0, effectiveAvailable));
 
-      const effectivePrice = getEffectiveAccessoryPrice(a);
-      const windowLabel = a.hasDualPricing && accessoryWindowType
+      const effectivePrice = hasSectionPricing
+        ? sunfilmSectionsTotal(selectedSections)
+        : getEffectiveAccessoryPrice(a);
+      const windowLabel = !hasSectionPricing && a.hasDualPricing && accessoryWindowType
         ? ` (${accessoryWindowType === "4window" ? "4 Window" : "6 Window"})`
         : "";
+      const sectionNames = selectedSections.map((section) => section.name);
+      const sunfilmSectionLabel = sectionNames.length ? ` — ${sectionNames.join(", ")}` : "";
 
       const existingIndex = isSunfilmAccessory
         ? -1
@@ -2351,11 +2397,12 @@ export default function AddJobPage() {
         appendAccessory({ 
           accessoryId: a.id!, 
           id: a.id!,
-          name: `${a.name}${windowLabel}`, 
+          name: `${a.name}${windowLabel}${sunfilmSectionLabel}`,
           category: a.category,
           price: customTotalPrice === undefined ? effectivePrice : customTotalPrice / quantity,
           quantity,
           customTotalPrice,
+          sunfilmSections: selectedSections.length ? selectedSections : undefined,
           hsnCode: accessoryHsn || ""
         } as any);
       }
@@ -2370,6 +2417,7 @@ export default function AddJobPage() {
       setAccessoryHsn("");
       setAccessoryWindowType("");
       setAdditionalSunfilmTotal("");
+      setSelectedSunfilmSectionIds([]);
     }
   };
 
@@ -4402,7 +4450,11 @@ export default function AddJobPage() {
                         </div>
                         <div className="max-h-[200px] overflow-y-auto">
                           {filteredAccessories.map(a => (
-                            <SelectItem key={a.id} value={a.id!}>{a.name} (₹{a.price})</SelectItem>
+                            <SelectItem key={a.id} value={a.id!}>
+                              {a.name} ({isSunfilmCategory(a.category) && a.sunfilmOptions?.length
+                                ? `${a.sunfilmOptions.length} priced sections`
+                                : `₹${a.price}`})
+                            </SelectItem>
                           ))}
                         </div>
                       </SelectContent>
@@ -4423,7 +4475,7 @@ export default function AddJobPage() {
                     <div className="h-11 flex items-center px-3 border rounded-md bg-slate-50 font-medium text-slate-700">
                       ₹{selectedAccessory ? (() => {
                         const a = accessories.find(acc => acc.id === selectedAccessory);
-                        return a ? getEffectiveAccessoryPrice(a) * accessoryQty : 0;
+                        return a ? getSelectedAccessoryUnitPrice(a) * accessoryQty : 0;
                       })() : 0}
                     </div>
                   </div>
@@ -4436,7 +4488,7 @@ export default function AddJobPage() {
                 {/* Window type selector for dual pricing accessories */}
                 {(() => {
                   const a = selectedAccessory ? accessories.find(acc => acc.id === selectedAccessory) : null;
-                  if (!a || !a.hasDualPricing) return null;
+                  if (!a || !a.hasDualPricing || (isSunfilmCategory(a.category) && a.sunfilmOptions?.length)) return null;
                   return (
                     <div className="flex items-center gap-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                       <span className="text-xs font-bold text-amber-700 uppercase whitespace-nowrap">Window Type *</span>
@@ -4459,6 +4511,63 @@ export default function AddJobPage() {
                     </div>
                   );
                 })()}
+                {selectedAccessoryHasSectionPricing && selectedAccessoryMaster && (
+                  <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-800">Choose Sunfilm sections</p>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Select one or more areas. Their saved prices are added together; Front, Back, and All cannot overlap with covered areas.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      {(selectedAccessoryMaster.sunfilmOptions || []).map((option) => {
+                        const isSelected = selectedSunfilmSectionIds.includes(option.id);
+                        const selectedOptions = (selectedAccessoryMaster.sunfilmOptions || []).filter((item) =>
+                          selectedSunfilmSectionIds.includes(item.id),
+                        );
+                        const conflicts = !isSelected && sunfilmSectionsConflict(selectedOptions, option);
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            disabled={conflicts}
+                            onClick={() => {
+                              setSelectedSunfilmSectionIds((current) => isSelected
+                                ? current.filter((id) => id !== option.id)
+                                : [...current, option.id],
+                              );
+                            }}
+                            className={`min-h-12 rounded-md border px-3 py-2 text-left transition-colors ${
+                              isSelected
+                                ? "border-red-600 bg-red-600 text-white"
+                                : conflicts
+                                  ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                                  : "border-slate-300 bg-white text-slate-700 hover:border-red-400"
+                            }`}
+                          >
+                            <span className="block text-sm font-semibold">{option.name}</span>
+                            <span className={`mt-0.5 block text-xs ${isSelected ? "text-red-100" : ""}`}>
+                              ₹{Number(option.price || 0).toLocaleString("en-IN")}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200 pt-2 text-sm">
+                      <span className="text-slate-600">
+                        {selectedSunfilmSectionIds.length} section{selectedSunfilmSectionIds.length === 1 ? "" : "s"} selected
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        Selected section total: ₹{sunfilmSectionsTotal(
+                          (selectedAccessoryMaster.sunfilmOptions || []).filter((option) =>
+                            selectedSunfilmSectionIds.includes(option.id),
+                          ),
+                        ).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                  </div>
+                )}
                 {isAddingAdditionalSunfilm && (
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                     <div className="md:col-span-5 space-y-1.5">

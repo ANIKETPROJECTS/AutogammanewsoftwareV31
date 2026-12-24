@@ -10,13 +10,14 @@ import { HsnCombobox } from "@/components/ui/hsn-combobox";
 import { HSN_CODES } from "@/lib/hsn-codes";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { api } from "@shared/routes";
-import { ServiceMaster, VehicleType, PPFMaster, PPFRoll, AccessoryMaster, AccessoryCategory, JobCard, HsnCodeMaster } from "@shared/schema";
+import { ServiceMaster, VehicleType, PPFMaster, PPFRoll, AccessoryMaster, AccessoryCategory, JobCard, HsnCodeMaster, SunfilmCoverage } from "@shared/schema";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { isFreePpfWearAndTearService } from "@shared/ppf-wear-and-tear";
+import { SUNFILM_COVERAGE_OPTIONS } from "@shared/sunfilm-pricing";
 
 import { 
   Select, 
@@ -1732,6 +1733,15 @@ function AddAccessoryForm({
   const [hasDualPricing, setHasDualPricing] = useState(initialData?.hasDualPricing || false);
   const [price4Window, setPrice4Window] = useState((initialData?.price4Window ?? 0).toString());
   const [price6Window, setPrice6Window] = useState((initialData?.price6Window ?? 0).toString());
+  const [sunfilmOptions, setSunfilmOptions] = useState(() =>
+    (initialData?.sunfilmOptions || []).map((option, index) => ({
+      id: option.id || `sunfilm-section-${index}-${Date.now()}`,
+      name: option.name,
+      coverage: option.coverage,
+      price: String(option.price),
+    })),
+  );
+  const isSunfilmCategory = category.trim().toLowerCase().replace(/[\s_-]+/g, "") === "sunfilm";
 
   const { data: accessories = [] } = useQuery<AccessoryMaster[]>({
     queryKey: [api.masters.accessories.list.path],
@@ -1764,6 +1774,79 @@ function AddAccessoryForm({
       .filter(a => a.category === category)
       .map(a => a.name)
   )).map(n => ({ label: n, value: n }));
+
+  const addSunfilmOption = () => {
+    setSunfilmOptions((current) => {
+      const coverageOption = SUNFILM_COVERAGE_OPTIONS.find(({ value }) =>
+        !current.some((option) => option.coverage === value),
+      );
+      const coverage: SunfilmCoverage = coverageOption?.value || "custom";
+      const customCount = current.filter((option) => option.coverage === "custom").length;
+      return [
+        ...current,
+        {
+          id: `sunfilm-section-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: coverageOption?.label || `Custom area ${customCount + 1}`,
+          coverage,
+          price: "",
+        },
+      ];
+    });
+  };
+
+  const saveAccessory = () => {
+    if (
+      isSunfilmCategory &&
+      sunfilmOptions.some((option) =>
+        !option.name.trim() ||
+        !option.price.trim() ||
+        !Number.isFinite(Number(option.price)) ||
+        Number(option.price) < 0,
+      )
+    ) {
+      toast({
+        title: "Complete each Sunfilm section",
+        description: "Enter a section name and a valid price for every row, or remove the unfinished row.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const configuredSunfilmOptions = isSunfilmCategory
+      ? sunfilmOptions.map((option) => ({
+          id: option.id,
+          name: option.name.trim(),
+          coverage: option.coverage,
+          price: Number(option.price),
+        }))
+      : [];
+
+    const duplicateNames = new Set<string>();
+    for (const option of configuredSunfilmOptions) {
+      const nameKey = option.name.trim().toLocaleLowerCase();
+      if (duplicateNames.has(nameKey)) {
+        toast({
+          title: "Section names must be unique",
+          description: `Rename the duplicate "${option.name}" section.`,
+          variant: "destructive",
+        });
+        return;
+      }
+      duplicateNames.add(nameKey);
+    }
+
+    accessoryMutation.mutate({
+      category,
+      name,
+      quantity: parseInt(quantity) || 0,
+      price: parseFloat(price) || 0,
+      hsnCode,
+      hasDualPricing,
+      price4Window: hasDualPricing ? (parseFloat(price4Window) || 0) : 0,
+      price6Window: hasDualPricing ? (parseFloat(price6Window) || 0) : 0,
+      sunfilmOptions: configuredSunfilmOptions,
+    });
+  };
 
   return (
     <div className="space-y-4 py-4">
@@ -1825,6 +1908,96 @@ function AddAccessoryForm({
         </div>
       </div>
 
+      {isSunfilmCategory && (
+        <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Sunfilm section prices</p>
+              <p className="mt-1 text-xs text-slate-600">
+                Add each area and its price. Staff can select multiple non-overlapping areas on a job card.
+                These prices take priority over the standard or window price.
+              </p>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={addSunfilmOption} className="shrink-0">
+              <Plus className="mr-1 h-4 w-4" /> Add section
+            </Button>
+          </div>
+          {sunfilmOptions.length === 0 && (
+            <p className="rounded border border-dashed bg-white px-3 py-2 text-xs text-slate-500">
+              No section prices set. The existing accessory price behavior will be used.
+            </p>
+          )}
+          <div className="space-y-2">
+            {sunfilmOptions.map((option, index) => (
+              <div key={option.id} className="grid grid-cols-1 gap-2 rounded-md border bg-white p-2 sm:grid-cols-[1fr_1.2fr_0.8fr_auto] sm:items-end">
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Area covered</Label>
+                  <Select
+                    value={option.coverage}
+                    onValueChange={(value: SunfilmCoverage) => {
+                      const defaultName = SUNFILM_COVERAGE_OPTIONS.find((item) => item.value === value)?.label || "Custom area";
+                      setSunfilmOptions((current) => current.map((item, itemIndex) =>
+                        itemIndex === index
+                          ? {
+                              ...item,
+                              coverage: value,
+                              name: !item.name || SUNFILM_COVERAGE_OPTIONS.some((coverage) => coverage.label === item.name)
+                                ? defaultName
+                                : item.name,
+                            }
+                          : item,
+                      ));
+                    }}
+                  >
+                    <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {SUNFILM_COVERAGE_OPTIONS.map((coverage) => (
+                        <SelectItem key={coverage.value} value={coverage.value}>{coverage.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Section name</Label>
+                  <Input
+                    value={option.name}
+                    onChange={(event) => setSunfilmOptions((current) => current.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, name: event.target.value } : item,
+                    ))}
+                    placeholder="e.g. Front Left"
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Price (₹)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={option.price}
+                    onChange={(event) => setSunfilmOptions((current) => current.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, price: event.target.value } : item,
+                    ))}
+                    placeholder="Enter price"
+                    className="h-9"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${option.name || "Sunfilm"} section`}
+                  onClick={() => setSunfilmOptions((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                  className="h-9 w-full text-red-600 sm:w-9"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Dual Window Pricing Toggle */}
       <div className="flex items-center gap-3 p-3 border rounded-lg bg-slate-50">
         <input
@@ -1873,16 +2046,7 @@ function AddAccessoryForm({
 
       <div className="flex justify-end gap-3 pt-4 border-t">
         <Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button onClick={() => accessoryMutation.mutate({ 
-          category, 
-          name, 
-          quantity: parseInt(quantity) || 0, 
-          price: parseInt(price) || 0,
-          hsnCode,
-          hasDualPricing,
-          price4Window: hasDualPricing ? (parseFloat(price4Window) || 0) : 0,
-          price6Window: hasDualPricing ? (parseFloat(price6Window) || 0) : 0,
-        })}>
+        <Button onClick={saveAccessory} disabled={accessoryMutation.isPending}>
           {initialData ? "Update Accessory" : "Save Accessory"}
         </Button>
       </div>

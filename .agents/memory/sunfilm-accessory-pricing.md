@@ -3,8 +3,10 @@ name: Sunfilm accessory pricing
 description: Pricing and inventory behavior for multiple Sunfilm selections on one job card.
 ---
 
-The first Sunfilm selection uses its configured window/package price. Each additional Sunfilm selection uses a manually entered total charge. Keep each selection as a separate job-card line, and keep inventory quantity separate from its custom charge.
+When a Sunfilm accessory has configured section options, job cards use the saved price for each selected section and add the selected section prices together. Front, Back, and All must not be combined with smaller sections they cover. Save selected section labels and prices with the job so invoices show the areas and later master-price changes do not rewrite past work.
 
-**Why:** The owner wants multiple Sunfilms on one vehicle, with custom pricing after the first selection.
+Sunfilm accessories without section options retain the earlier behavior: the first selection uses its configured window/package price, and later selections use a manually entered total. Inventory quantity remains separate from the charge in both modes.
 
-**How to apply:** Preserve the custom total through job-card edits and invoice generation. Do not change the Accessory Master sale price or the selected quantity used for stock.
+**Why:** The owner now prices Sunfilm by named vehicle areas, while existing accessories and job cards still rely on the earlier package/custom-total behavior.
+
+**How to apply:** Configure named section prices per Sunfilm accessory in Masters. Use the saved sections for new job-card prices and invoice descriptions, preserve their historical snapshots when editing, and keep stock deductions tied to quantity.

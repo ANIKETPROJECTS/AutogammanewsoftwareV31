@@ -1769,7 +1769,8 @@ app.use((req, res, next) => {
 
   app.post(api.masters.accessories.create.path, async (req, res) => {
     try {
-      const accessory = await storage.createAccessory(req.body);
+      const payload = api.masters.accessories.create.input.parse(req.body);
+      const accessory = await storage.createAccessory(payload);
       res.status(201).json(accessory);
     } catch (error) {
       res.status(400).json({ message: "Invalid input" });
@@ -1816,7 +1817,8 @@ app.use((req, res, next) => {
 
   app.patch("/api/masters/accessories/:id", async (req, res) => {
     try {
-      const accessory = await storage.updateAccessory(req.params.id, req.body);
+      const payload = api.masters.accessories.update.input.parse(req.body);
+      const accessory = await storage.updateAccessory(req.params.id, payload);
       if (!accessory)
         return res.status(404).json({ message: "Accessory not found" });
       res.json(accessory);
@@ -2839,6 +2841,7 @@ app.use((req, res, next) => {
             hasDualPricing: false,
             price4Window: 0,
             price6Window: 0,
+            sunfilmOptions: [],
           });
           accessoryKeys.add(accKey);
         } else {

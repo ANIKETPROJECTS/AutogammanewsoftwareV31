@@ -141,6 +141,26 @@ export const accessoryCategorySchema = z.object({
 
 export type AccessoryCategory = z.infer<typeof accessoryCategorySchema>;
 
+export const sunfilmCoverageSchema = z.enum([
+  "front-left",
+  "front-right",
+  "back-left",
+  "back-right",
+  "front",
+  "back",
+  "all",
+  "custom",
+]);
+export type SunfilmCoverage = z.infer<typeof sunfilmCoverageSchema>;
+
+export const sunfilmSectionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
+  price: z.coerce.number().finite().min(0),
+  coverage: sunfilmCoverageSchema.default("custom"),
+});
+export type SunfilmSection = z.infer<typeof sunfilmSectionSchema>;
+
 export const accessoryMasterSchema = z.object({
   id: z.string().optional(),
   category: z.string(),
@@ -153,6 +173,7 @@ export const accessoryMasterSchema = z.object({
   hasDualPricing: z.boolean().optional().default(false),
   price4Window: z.coerce.number().optional().default(0),
   price6Window: z.coerce.number().optional().default(0),
+  sunfilmOptions: z.array(sunfilmSectionSchema).optional().default([]),
 });
 
 export type AccessoryMaster = z.infer<typeof accessoryMasterSchema>;
@@ -435,8 +456,10 @@ export const jobCardSchema = z.object({
     warranty: z.string().optional(),
   })).default([]),
   accessories: z.array(jobCardItemSchema.extend({
+    accessoryId: z.string().optional(),
     quantity: z.number().optional(),
     customTotalPrice: z.coerce.number().min(0).optional(),
+    sunfilmSections: z.array(sunfilmSectionSchema).optional(),
   })).default([]),
   paintingDenting: z.array(paintingDentingJobItemSchema).default([]).superRefine((items, ctx) => {
     const seenPanels = new Set<string>();
