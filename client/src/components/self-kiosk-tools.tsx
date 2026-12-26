@@ -127,10 +127,10 @@ function KioskHeader({
   );
 }
 
-function kioskFrame(children: ReactNode, header: ReactNode) {
+function kioskFrame(children: ReactNode, header: ReactNode, contentWidthClass = "max-w-5xl") {
   return (
     <main className="kiosk-frame min-h-[100dvh] bg-[#f7f8fa] px-4 py-4 text-slate-900 sm:px-6 sm:py-6">
-      <div className="mx-auto w-full max-w-5xl">
+      <div className={`mx-auto w-full ${contentWidthClass}`}>
         {header}
         {children}
       </div>
@@ -309,7 +309,7 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
 
   return kioskFrame(
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3">
         <Card><CardContent className="p-4"><p className="text-xs font-medium uppercase text-slate-500">Scheduled</p><p className="mt-1 text-2xl font-bold">{scheduledCount}</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs font-medium uppercase text-slate-500">Today</p><p className="mt-1 text-2xl font-bold text-red-600">{todayCount}</p></CardContent></Card>
         <Button onClick={openNewForm} size="lg" className="col-span-2 h-full min-h-16 bg-red-600 text-base hover:bg-red-700 sm:col-span-1">
@@ -375,12 +375,12 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
       <section className="space-y-4" aria-label="Appointment list and calendar">
         <div className="space-y-4">
           <CardTitle className="text-lg">{activeTab === "COMPLETED" ? "Completed appointments" : "Appointments"}</CardTitle>
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="relative w-full md:max-w-sm md:flex-1">
+          <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+            <div className="relative w-full min-w-0">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input aria-label="Search appointments" placeholder="Search name, phone, vehicle, or service" className="h-11 pl-9" value={search} onChange={(event) => setSearch(event.target.value)} />
             </div>
-            <div className="flex flex-wrap items-center gap-2 md:justify-end">
+            <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:justify-end">
               {view !== "LIST" && (
                 <>
                   <Button variant="outline" size="icon" className="h-11 w-11" aria-label="Previous period" onClick={() => navigateCalendar(-1)}>
@@ -393,7 +393,7 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
                   <span className="min-w-40 flex-1 text-center text-sm font-semibold text-slate-700 sm:flex-none">{periodLabel}</span>
                 </>
               )}
-              <div className="grid min-h-11 grid-cols-3 rounded-lg border border-slate-200 bg-white p-1" role="tablist" aria-label="Appointment view">
+              <div className="grid min-h-11 w-full grid-cols-3 rounded-lg border border-slate-200 bg-white p-1 md:w-[276px]" role="tablist" aria-label="Appointment view">
                 {([
                   ["LIST", "List", ListFilter],
                   ["WEEK", "Week", CalendarRange],
@@ -405,7 +405,7 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
                     role="tab"
                     aria-selected={view === key}
                     onClick={() => setView(key)}
-                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold ${
+                    className={`inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md px-2 text-xs font-semibold ${
                       view === key ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"
                     }`}
                   >
@@ -426,7 +426,7 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
                 role="tab"
                 aria-selected={activeTab === key}
                 onClick={() => setActiveTab(key)}
-                className={`min-h-11 rounded-lg border px-4 text-sm font-semibold transition-colors ${
+                className={`min-h-11 w-full rounded-lg border px-4 text-sm font-semibold transition-colors ${
                   activeTab === key
                     ? "border-red-600 bg-red-600 text-white shadow-sm"
                     : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
@@ -575,6 +575,7 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       icon={CalendarDays}
     />,
+    "max-w-none",
   );
 }
 
