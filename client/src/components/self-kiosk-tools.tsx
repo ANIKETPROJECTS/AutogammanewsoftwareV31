@@ -372,8 +372,8 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
         </Card>
       )}
 
-      <Card>
-        <CardHeader className="gap-4">
+      <section className="space-y-4" aria-label="Appointment list and calendar">
+        <div className="space-y-4">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div>
               <CardTitle className="text-lg">{activeTab === "COMPLETED" ? "Completed appointments" : "Appointments"}</CardTitle>
@@ -441,8 +441,8 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
               </div>
             </div>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
+        </div>
+        <div className="space-y-3">
           {isLoading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-slate-500"><Loader2 className="h-5 w-5 animate-spin" /> Loading appointments…</div>
           ) : isError ? (
@@ -571,8 +571,8 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
               )}
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
     </div>,
     <KioskHeader
       title="Appointments"
