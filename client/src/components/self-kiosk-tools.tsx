@@ -374,39 +374,13 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
 
       <section className="space-y-4" aria-label="Appointment list and calendar">
         <div className="space-y-4">
+          <CardTitle className="text-lg">{activeTab === "COMPLETED" ? "Completed appointments" : "Appointments"}</CardTitle>
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div>
-              <CardTitle className="text-lg">{activeTab === "COMPLETED" ? "Completed appointments" : "Appointments"}</CardTitle>
-              <p className="mt-1 text-sm text-slate-500">Bookings made here also appear in the main Appointments module.</p>
-            </div>
-            <div className="relative w-full md:max-w-sm">
+            <div className="relative w-full md:max-w-sm md:flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input aria-label="Search appointments" placeholder="Search name, phone, vehicle, or service" className="h-11 pl-9" value={search} onChange={(event) => setSearch(event.target.value)} />
             </div>
-          </div>
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Appointment status">
-              {([
-                ["APPOINTMENTS", "Appointments", appointments.filter((appointment) => appointment.status !== "DONE").length],
-                ["COMPLETED", "Completed", appointments.filter((appointment) => appointment.status === "DONE").length],
-              ] as const).map(([key, label, count]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === key}
-                  onClick={() => setActiveTab(key)}
-                  className={`min-h-11 rounded-lg border px-4 text-sm font-semibold transition-colors ${
-                    activeTab === key
-                      ? "border-red-600 bg-red-600 text-white shadow-sm"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  {label} <span className={activeTab === key ? "ml-1 text-red-100" : "ml-1 text-slate-500"}>{count}</span>
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 md:justify-end">
               {view !== "LIST" && (
                 <>
                   <Button variant="outline" size="icon" className="h-11 w-11" aria-label="Previous period" onClick={() => navigateCalendar(-1)}>
@@ -440,6 +414,27 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex" role="tablist" aria-label="Appointment status">
+            {([
+              ["APPOINTMENTS", "Appointments", appointments.filter((appointment) => appointment.status !== "DONE").length],
+              ["COMPLETED", "Completed", appointments.filter((appointment) => appointment.status === "DONE").length],
+            ] as const).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === key}
+                onClick={() => setActiveTab(key)}
+                className={`min-h-11 rounded-lg border px-4 text-sm font-semibold transition-colors ${
+                  activeTab === key
+                    ? "border-red-600 bg-red-600 text-white shadow-sm"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {label} <span className={activeTab === key ? "ml-1 text-red-100" : "ml-1 text-slate-500"}>{count}</span>
+              </button>
+            ))}
           </div>
         </div>
         <div className="space-y-3">
