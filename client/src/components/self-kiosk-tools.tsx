@@ -1,14 +1,32 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { format, parseISO } from "date-fns";
+import {
+  addDays,
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  isToday,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+} from "date-fns";
 import {
   AlertCircle,
   ArrowLeft,
   CalendarDays,
+  CalendarRange,
   Car,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  LayoutGrid,
   Loader2,
+  ListFilter,
   Pencil,
   Phone,
   Plus,
@@ -66,6 +84,17 @@ function safeFormatDate(value: string | Date | undefined, pattern = "dd MMM yyyy
   }
 }
 
+function appointmentDate(value: string) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-").map(Number);
+    return new Date(year, month - 1, day);
+  }
+  return parseISO(value);
+}
+
+const kioskWeekOptions = { weekStartsOn: 1 as const };
+type KioskAppointmentView = "WEEK" | "MONTH" | "LIST";
+
 function KioskHeader({
   title,
   description,
@@ -122,6 +151,9 @@ const newAppointmentDraft = (): InsertAppointment => ({
 export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
+  const [activeTab, setActiveTab] = useState<"APPOINTMENTS" | "COMPLETED">("APPOINTMENTS");
+  const [view, setView] = useState<KioskAppointmentView>("LIST");
+  const [anchorDate, setAnchorDate] = useState(new Date());
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [draft, setDraft] = useState<InsertAppointment>(newAppointmentDraft);
@@ -174,7 +206,7 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
     }),
   });
 
-  const filteredAppointments = useMemo(() => {
+  const searchedAppointments = useMemo(() => {
     const query = search.trim().toLowerCase();
     return [...appointments]
       .filter((appointment) => !query || [
@@ -185,6 +217,50 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
       ].some((value) => String(value || "").toLowerCase().includes(query)))
       .sort((a, b) => new Date(`${a.date}T${a.time}`).getTime() - new Date(`${b.date}T${b.time}`).getTime());
   }, [appointments, search]);
+
+  const tabAppointments = useMemo(
+    () => searchedAppointments.filter((appointment) =>
+      activeTab === "COMPLETED" ? appointment.status === "DONE" : appointment.status !== "DONE",
+    ),
+    [activeTab, searchedAppointments],
+  );
+  const calendarDays = view === "MONTH"
+    ? eachDayOfInterval({
+      start: startOfWeek(startOfMonth(anchorDate), kioskWeekOptions),
+      end: endOfWeek(endOfMonth(anchorDate), kioskWeekOptions),
+    })
+    : Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(anchorDate, kioskWeekOptions), index));
+  const periodLabel = view === "MONTH"
+    ? format(anchorDate, "MMMM yyyy")
+    : (() => {
+      const start = startOfWeek(anchorDate, kioskWeekOptions);
+      const end = addDays(start, 6);
+      return format(start, "MMM d") + (start.getMonth() === end.getMonth()
+        ? ` – ${format(end, "d, yyyy")}`
+        : ` – ${format(end, "MMM d, yyyy")}`);
+    })();
+  const navigateCalendar = (direction: -1 | 1) => {
+    setAnchorDate((current) => view === "MONTH"
+      ? (direction < 0 ? subMonths(current, 1) : addMonths(current, 1))
+      : addDays(current, direction * 7));
+  };
+  const appointmentsForDay = (day: Date) => tabAppointments
+    .filter((appointment) => {
+      try {
+        const date = appointmentDate(appointment.date);
+        return !Number.isNaN(date.getTime())
+          && date.getFullYear() === day.getFullYear()
+          && date.getMonth() === day.getMonth()
+          && date.getDate() === day.getDate();
+      } catch {
+        return false;
+      }
+    })
+    .sort((a, b) => a.time.localeCompare(b.time));
+  const visibleCalendarAppointmentCount = calendarDays.reduce(
+    (count, day) => count + appointmentsForDay(day).length,
+    0,
+  );
 
   const scheduledCount = appointments.filter((appointment) => appointment.status === "SCHEDULED").length;
   const todayCount = appointments.filter(
@@ -297,14 +373,73 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
       )}
 
       <Card>
-        <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="text-lg">Appointment list</CardTitle>
-            <p className="mt-1 text-sm text-slate-500">Bookings made here also appear in the main Appointments module.</p>
+        <CardHeader className="gap-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div>
+              <CardTitle className="text-lg">{activeTab === "COMPLETED" ? "Completed appointments" : "Appointments"}</CardTitle>
+              <p className="mt-1 text-sm text-slate-500">Bookings made here also appear in the main Appointments module.</p>
+            </div>
+            <div className="relative w-full md:max-w-sm">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Input aria-label="Search appointments" placeholder="Search name, phone, vehicle, or service" className="h-11 pl-9" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </div>
           </div>
-          <div className="relative w-full sm:max-w-sm">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input aria-label="Search appointments" placeholder="Search name, phone, or vehicle" className="pl-9" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Appointment status">
+              {([
+                ["APPOINTMENTS", "Appointments", appointments.filter((appointment) => appointment.status !== "DONE").length],
+                ["COMPLETED", "Completed", appointments.filter((appointment) => appointment.status === "DONE").length],
+              ] as const).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === key}
+                  onClick={() => setActiveTab(key)}
+                  className={`min-h-11 rounded-lg border px-4 text-sm font-semibold transition-colors ${
+                    activeTab === key
+                      ? "border-red-600 bg-red-600 text-white shadow-sm"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {label} <span className={activeTab === key ? "ml-1 text-red-100" : "ml-1 text-slate-500"}>{count}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {view !== "LIST" && (
+                <>
+                  <Button variant="outline" size="icon" className="h-11 w-11" aria-label="Previous period" onClick={() => navigateCalendar(-1)}>
+                    <ChevronLeft className="h-5 w-5" />
+                  </Button>
+                  <Button variant="outline" className="h-11 px-4" onClick={() => setAnchorDate(new Date())}>Today</Button>
+                  <Button variant="outline" size="icon" className="h-11 w-11" aria-label="Next period" onClick={() => navigateCalendar(1)}>
+                    <ChevronRight className="h-5 w-5" />
+                  </Button>
+                  <span className="min-w-40 flex-1 text-center text-sm font-semibold text-slate-700 sm:flex-none">{periodLabel}</span>
+                </>
+              )}
+              <div className="grid min-h-11 grid-cols-3 rounded-lg border border-slate-200 bg-white p-1" role="tablist" aria-label="Appointment view">
+                {([
+                  ["LIST", "List", ListFilter],
+                  ["WEEK", "Week", CalendarRange],
+                  ["MONTH", "Month", LayoutGrid],
+                ] as const).map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === key}
+                    onClick={() => setView(key)}
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold ${
+                      view === key ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />{label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -312,13 +447,13 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
             <div className="flex items-center justify-center gap-2 py-10 text-slate-500"><Loader2 className="h-5 w-5 animate-spin" /> Loading appointments…</div>
           ) : isError ? (
             <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700">Appointments could not be loaded. Refresh and try again.</div>
-          ) : filteredAppointments.length === 0 ? (
+          ) : view === "LIST" && tabAppointments.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <CalendarDays className="mx-auto h-8 w-8 text-slate-400" />
-              <p className="mt-2 font-medium">{search ? "No matching appointments" : "No appointments yet"}</p>
-              <p className="mt-1 text-sm text-slate-500">Book one above and it will be visible to the whole team.</p>
+              <p className="mt-2 font-medium">{search ? "No matching appointments" : activeTab === "COMPLETED" ? "No completed appointments" : "No appointments yet"}</p>
+              <p className="mt-1 text-sm text-slate-500">{activeTab === "COMPLETED" ? "Appointments marked Done will appear here." : "Book one above and it will be visible to the whole team."}</p>
             </div>
-          ) : filteredAppointments.map((appointment) => (
+          ) : view === "LIST" ? tabAppointments.map((appointment) => (
             <article key={appointment.id} className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-2">
@@ -354,7 +489,88 @@ export function SelfKioskAppointments({ onBack }: { onBack: () => void }) {
                 </div>
               </div>
             </article>
-          ))}
+          )) : (
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+              <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
+                  <div key={day} className="px-1 py-2 text-center text-[10px] font-bold uppercase tracking-wide text-slate-500 sm:px-2 sm:text-xs">
+                    <span className="sm:hidden">{day.slice(0, 1)}</span><span className="hidden sm:inline">{day}</span>
+                  </div>
+                ))}
+              </div>
+              <div className={`grid grid-cols-7 ${view === "WEEK" ? "grid-rows-1" : ""}`}>
+                {calendarDays.map((day) => {
+                  const dayItems = appointmentsForDay(day);
+                  return (
+                    <section
+                      key={day.toISOString()}
+                      aria-label={format(day, "EEEE, MMMM d")}
+                      className={`min-w-0 border-b border-r border-slate-100 p-1 sm:p-2 ${
+                        view === "WEEK" ? "min-h-36 sm:min-h-48" : "min-h-24 sm:min-h-32"
+                      } ${!isSameMonth(day, anchorDate) && view === "MONTH" ? "bg-slate-50/70" : "bg-white"}`}
+                    >
+                      <div className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                        isToday(day) ? "bg-red-600 text-white" : isSameMonth(day, anchorDate) || view === "WEEK" ? "text-slate-700" : "text-slate-400"
+                      }`}>
+                        {format(day, "d")}
+                      </div>
+                      <div className="space-y-1">
+                        {dayItems.slice(0, view === "MONTH" ? 2 : 5).map((appointment) => (
+                          (() => {
+                            const eventClassName = `block w-full truncate rounded border-l-2 px-1 py-1 text-left text-[9px] leading-tight sm:px-1.5 sm:text-[11px] ${
+                              appointment.status === "CANCELLED"
+                                ? "border-l-slate-400 bg-slate-100 text-slate-500"
+                                : appointment.status === "DONE"
+                                  ? "border-l-emerald-500 bg-emerald-50 text-emerald-900"
+                                  : appointment.priority === "HIGH"
+                                    ? "border-l-red-500 bg-red-50 text-red-900"
+                                    : "border-l-sky-500 bg-sky-50 text-sky-900"
+                            }`;
+                            const eventContent = (
+                              <>
+                                <span className="font-bold">{appointment.time}</span>
+                                <span className="hidden sm:inline"> · </span>
+                                <span className="hidden sm:inline">{appointment.customerName}</span>
+                                <span className="sm:hidden"> {appointment.customerName.split(" ")[0]}</span>
+                              </>
+                            );
+                            return appointment.status === "SCHEDULED" ? (
+                              <button
+                                key={appointment.id}
+                                type="button"
+                                title={`Reschedule ${appointment.customerName}`}
+                                aria-label={`Reschedule appointment for ${appointment.customerName} at ${appointment.time}`}
+                                onClick={() => openEditForm(appointment)}
+                                className={`${eventClassName} hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500`}
+                              >
+                                {eventContent}
+                              </button>
+                            ) : (
+                              <div
+                                key={appointment.id}
+                                title={`${appointment.time} · ${appointment.customerName} · ${appointment.vehicleInfo} · ${appointment.serviceType}`}
+                                className={eventClassName}
+                              >
+                                {eventContent}
+                              </div>
+                            );
+                          })()
+                        ))}
+                        {dayItems.length > (view === "MONTH" ? 2 : 5) && (
+                          <p className="px-1 text-[9px] font-medium text-slate-500">+{dayItems.length - (view === "MONTH" ? 2 : 5)} more</p>
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+              {visibleCalendarAppointmentCount === 0 && (
+                <div className="border-t border-slate-100 p-6 text-center text-sm text-slate-500">
+                  {search ? "No matching appointments in this period." : activeTab === "COMPLETED" ? "No completed appointments in this period." : "No appointments in this period."}
+                </div>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>,
